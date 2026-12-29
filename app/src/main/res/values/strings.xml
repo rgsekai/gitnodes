@@ -60,7 +60,7 @@
     <string name="home_quick_new_issue">New Issue</string>
     <string name="home_quick_open_web_home">Open Web Home</string>
     <string name="home_add_favorite_title">Add Favorite Repository</string>
-    <string name="home_add_favorite_hint">owner/repo</string>
+    <string name="home_add_favorite_hint">owner/repo or repo URL</string>
     <string name="add">Add</string>
     <string name="remove">Remove</string>
 

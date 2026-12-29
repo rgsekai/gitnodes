@@ -401,7 +401,23 @@ class ConfigStore(context: Context) {
         fun sanitizeRepoSlug(raw: String?): String? {
             val trimmed = raw?.trim().orEmpty()
             if (trimmed.isEmpty()) return ""
-            return if (SLUG_REGEX.matches(trimmed)) trimmed else null
+            val candidate = if (trimmed.contains("://")) {
+                val parsed = Uri.parse(trimmed)
+                if (parsed.scheme?.lowercase() != "https") return null
+                val segments = parsed.pathSegments
+                if (segments.size < 2) return null
+                "${segments[0]}/${segments[1].removeSuffix(".git")}"
+            } else {
+                val segments = trimmed.trim('/').split("/").filter { it.isNotEmpty() }
+                when {
+                    segments.size >= 3 && segments[0].contains('.') ->
+                        "${segments[1]}/${segments[2].removeSuffix(".git")}"
+                    segments.size == 2 ->
+                        "${segments[0]}/${segments[1].removeSuffix(".git")}"
+                    else -> trimmed.removeSuffix(".git")
+                }
+            }
+            return if (SLUG_REGEX.matches(candidate)) candidate else null
         }
     }
 }

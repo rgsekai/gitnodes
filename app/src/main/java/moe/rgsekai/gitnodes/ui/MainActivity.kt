@@ -1079,7 +1079,16 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.home_add_favorite_title)
             .setView(container)
             .setPositiveButton(R.string.add) { _, _ ->
-                val slug = ConfigStore.sanitizeRepoSlug(input.text?.toString())
+                val rawInput = input.text?.toString()?.trim().orEmpty()
+                val normalizedInput = if (!rawInput.contains("/") &&
+                    rawInput.isNotEmpty() &&
+                    configStore.profileUsername.isNotBlank()
+                ) {
+                    "${configStore.profileUsername}/$rawInput"
+                } else {
+                    rawInput
+                }
+                val slug = ConfigStore.sanitizeRepoSlug(normalizedInput)
                 if (slug.isNullOrBlank()) {
                     Toast.makeText(this, R.string.setup_invalid_slug, Toast.LENGTH_SHORT).show()
                 } else {
