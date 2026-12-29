@@ -74,6 +74,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.switchDocsInApp.isChecked = configStore.isOpenDocsInApp
         binding.switchExternalCustomTab.isChecked = configStore.isExternalCustomTab
+        binding.switchHideBarOnScroll.isChecked = configStore.isHideBarOnScroll
         binding.switchDesktopMode.isChecked = configStore.isDesktopMode
         binding.switchHideBanners.isChecked = configStore.isHideBannersEnabled
         binding.switchOledDark.isChecked = configStore.isOledDarkEnabled
@@ -123,6 +124,11 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.switchExternalCustomTab.setOnCheckedChangeListener { _, isChecked ->
             configStore.isExternalCustomTab = isChecked
+        }
+
+        binding.switchHideBarOnScroll.setOnCheckedChangeListener { _, isChecked ->
+            configStore.isHideBarOnScroll = isChecked
+            setResult(RESULT_OK)
         }
 
         binding.switchDesktopMode.setOnCheckedChangeListener { _, isChecked ->

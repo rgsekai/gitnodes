@@ -263,6 +263,9 @@ class MainActivity : AppCompatActivity() {
     private fun applyTabBarStyle() {
         val density = resources.displayMetrics.density
         binding.orbitBottomBar.setStyle(configStore.navbarStyle, lastBottomInsetPx)
+        if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
+            binding.orbitBottomBar.setBarHidden(false, animate = false)
+        }
         val isOverlay = binding.orbitBottomBar.isOverlayStyle()
 
         val overlayBottomPad = if (isOverlay) ((86 * density).toInt() + lastBottomInsetPx) else 0
@@ -459,6 +462,10 @@ class MainActivity : AppCompatActivity() {
             false
         }
 
+        wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            handleScrollDelta(scrollY - oldScrollY, atTop = scrollY <= 0)
+        }
+
         if (savedInstanceState != null) {
             wv.restoreState(savedInstanceState)
         }
@@ -487,6 +494,11 @@ class MainActivity : AppCompatActivity() {
     // Tab 2: Quick Hub
     private fun setupQuickHub() {
         val quick = binding.quickHubView
+        quick.quickScrollView.setOnScrollChangeListener(
+            androidx.core.widget.NestedScrollView.OnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+                handleScrollDelta(scrollY - oldScrollY, atTop = scrollY <= 0)
+            }
+        )
 
         quick.quickSearchButton.setOnClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -667,6 +679,11 @@ class MainActivity : AppCompatActivity() {
         }
         nc.notificationsRecycler.layoutManager = LinearLayoutManager(this)
         nc.notificationsRecycler.adapter = notificationAdapter
+        nc.notificationsRecycler.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
+            override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
+                handleScrollDelta(dy, atTop = !rv.canScrollVertically(-1))
+            }
+        })
 
         nc.notifSwipeRefresh.setOnRefreshListener {
             refreshNotificationCenter(showSpinner = true)
@@ -1028,8 +1045,26 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleScrollDelta(dy: Int, atTop: Boolean) {
+        if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
+            binding.orbitBottomBar.setBarHidden(false)
+            return
+        }
+        if (atTop) {
+            binding.orbitBottomBar.setBarHidden(false)
+            return
+        }
+        val thresholdPx = (6 * resources.displayMetrics.density).toInt()
+        if (dy > thresholdPx) {
+            binding.orbitBottomBar.setBarHidden(true)
+        } else if (dy < -thresholdPx) {
+            binding.orbitBottomBar.setBarHidden(false)
+        }
+    }
+
     private fun switchTab(tab: TabPage, updateNavSelection: Boolean) {
         currentTab = tab
+        binding.orbitBottomBar.setBarHidden(false)
         val isWebTab = tab == TabPage.HOME_WEB || tab == TabPage.PROFILE_WEB
         binding.swipeRefresh.visibility = if (isWebTab) View.VISIBLE else View.GONE
         binding.quickHubView.root.visibility = if (tab == TabPage.QUICK) View.VISIBLE else View.GONE

@@ -276,6 +276,10 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getInt(PREF_NAVBAR_STYLE, NAV_STYLE_FLOATING_PILL)
         set(value) = settingsPrefs.edit().putInt(PREF_NAVBAR_STYLE, value).apply()
 
+    var isHideBarOnScroll: Boolean
+        get() = settingsPrefs.getBoolean(PREF_HIDE_BAR_ON_SCROLL, false)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_HIDE_BAR_ON_SCROLL, value).apply()
+
     var isNotificationsMasterEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
         set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_MASTER, value).apply()
@@ -345,6 +349,7 @@ class ConfigStore(context: Context) {
         private const val PREF_PROFILE_USERNAME = "profile_username"
         private const val PREF_THEME_MODE = "theme_mode"
         private const val PREF_NAVBAR_STYLE = "navbar_style_orbit"
+        private const val PREF_HIDE_BAR_ON_SCROLL = "hide_bar_on_scroll"
 
         const val NAV_STYLE_FLOATING_PILL = 0
         const val NAV_STYLE_EXPANDING_PILL = 1

@@ -50,6 +50,7 @@ class OrbitBottomBar @JvmOverloads constructor(
         private set
 
     private var bottomInsetPx: Int = 0
+    private var isBarHidden: Boolean = false
     private var onTabSelectedListener: ((Int) -> Boolean)? = null
 
     private val barContainer = LinearLayout(context).apply {
@@ -76,6 +77,33 @@ class OrbitBottomBar @JvmOverloads constructor(
         styleMode = style
         bottomInsetPx = bottomInset
         rebuild(animate = false)
+        if (!isOverlayStyle()) {
+            setBarHidden(false, animate = false)
+        }
+    }
+
+    fun setBarHidden(hidden: Boolean, animate: Boolean = true) {
+        if (isBarHidden == hidden) return
+        isBarHidden = hidden
+        val d = resources.displayMetrics.density
+        val targetY = if (hidden) {
+            (height.takeIf { it > 0 } ?: (104 * d).toInt()).toFloat() + (24 * d)
+        } else {
+            0f
+        }
+        val targetAlpha = if (hidden) 0f else 1f
+        animate().cancel()
+        if (animate) {
+            animate()
+                .translationY(targetY)
+                .alpha(targetAlpha)
+                .setDuration(200L)
+                .setInterpolator(android.view.animation.DecelerateInterpolator())
+                .start()
+        } else {
+            translationY = targetY
+            alpha = targetAlpha
+        }
     }
 
     fun setCenterBadge(count: Int) {

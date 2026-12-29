@@ -178,6 +178,7 @@
     <string name="settings_navbar_minimal_glow_desc">Compact floating capsule with glowing active bar</string>
     <string name="settings_navbar_translucent_fade">Translucent Fade</string>
     <string name="settings_navbar_translucent_fade_desc">Edge-to-edge gradient scrim with crisp icons</string>
+    <string name="settings_hide_bar_on_scroll">Hide Bar on Scroll</string>
     <string name="settings_hide_banners">Hide Configured Promo Banners</string>
     <string name="settings_hide_banners_summary">Inject hide_banners.js using configured CSS selectors</string>
     <string name="settings_oled_dark">OLED Pure-Black Overrides</string>
