@@ -79,6 +79,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchOledDark.isChecked = configStore.isOledDarkEnabled
         binding.switchBiometricLock.isChecked = configStore.isBiometricLockEnabled
         binding.switchAutoUpdate.isChecked = configStore.isAutoUpdateCheckEnabled
+        binding.aboutSummaryText.text = getString(
+            R.string.about_version,
+            BuildConfig.VERSION_NAME,
+            BuildConfig.VERSION_CODE
+        )
         updateUpdateControls()
     }
 
@@ -104,7 +109,7 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        binding.navbarStyleButton.setOnClickListener {
+        binding.navbarStyleRow.setOnClickListener {
             navbarStyleLauncher.launch(Intent(this, NavBarStyleActivity::class.java))
         }
 
@@ -193,8 +198,8 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        binding.aboutButton.setOnClickListener {
-            AboutDialog.show(this, configStore)
+        binding.aboutRow.setOnClickListener {
+            startActivity(Intent(this, AboutActivity::class.java))
         }
 
         binding.advancedHeaderRow.setOnClickListener {
@@ -215,6 +220,6 @@ class SettingsActivity : AppCompatActivity() {
             ConfigStore.NAV_STYLE_TRANSLUCENT_FADE -> R.string.settings_navbar_translucent_fade
             else -> R.string.settings_navbar_floating_pill
         }
-        binding.navbarStyleButton.text = getString(labelRes)
+        binding.navbarStyleValue.text = getString(labelRes)
     }
 }
