@@ -8,6 +8,7 @@ import moe.rgsekai.gitnodes.BuildConfig
 import moe.rgsekai.gitnodes.R
 import moe.rgsekai.gitnodes.config.AppConfig
 import moe.rgsekai.gitnodes.config.ConfigStore
+import moe.rgsekai.gitnodes.downloads.DownloadHandler
 import moe.rgsekai.gitnodes.webview.UrlRouter
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -18,7 +19,11 @@ import java.util.concurrent.TimeUnit
 sealed class UpdateCheckResult {
     data object Unconfigured : UpdateCheckResult()
     data object UpToDate : UpdateCheckResult()
-    data class UpdateAvailable(val latestTag: String, val releaseUri: Uri) : UpdateCheckResult()
+    data class UpdateAvailable(
+        val latestTag: String,
+        val releaseUri: Uri,
+        val apkDownloadUri: Uri? = null
+    ) : UpdateCheckResult()
     data object Error : UpdateCheckResult()
 }
 
@@ -69,14 +74,33 @@ object UpdateChecker {
         configStore: ConfigStore,
         result: UpdateCheckResult.UpdateAvailable
     ) {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
+        val builder = com.google.android.material.dialog.MaterialAlertDialogBuilder(context)
             .setTitle(context.getString(R.string.update_available_title, result.latestTag))
             .setMessage(context.getString(R.string.update_available_message, result.latestTag))
-            .setPositiveButton(R.string.update_open_release) { _, _ ->
+            .setNegativeButton(R.string.cancel, null)
+
+        val apkUri = result.apkDownloadUri
+        if (apkUri != null) {
+            builder.setPositiveButton(R.string.update_download_apk) { _, _ ->
+                DownloadHandler.enqueueDownload(
+                    context = context,
+                    webView = null,
+                    url = apkUri.toString(),
+                    userAgent = "GitNodes/${BuildConfig.VERSION_NAME}",
+                    contentDisposition = null,
+                    mimeType = "application/vnd.android.package-archive"
+                )
+            }
+            builder.setNeutralButton(R.string.update_open_release) { _, _ ->
                 UrlRouter.openExternal(context, result.releaseUri, configStore.isExternalCustomTab)
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        } else {
+            builder.setPositiveButton(R.string.update_open_release) { _, _ ->
+                UrlRouter.openExternal(context, result.releaseUri, configStore.isExternalCustomTab)
+            }
+        }
+
+        builder.show()
     }
 
     private fun fetchLatestRelease(apiUri: Uri, config: AppConfig): UpdateCheckResult {
@@ -108,8 +132,28 @@ object UpdateChecker {
                 config.buildReleasesPageUri()
             } ?: return UpdateCheckResult.Error
 
+            val apkDownloadUri = run {
+                val assets = json.optJSONArray("assets")
+                var found: Uri? = null
+                if (assets != null) {
+                    for (i in 0 until assets.length()) {
+                        val asset = assets.optJSONObject(i) ?: continue
+                        val name = asset.optString("name", "")
+                        val dlUrl = asset.optString("browser_download_url", "")
+                        if (name.endsWith(".apk", ignoreCase = true) && dlUrl.isNotBlank()) {
+                            val candidate = Uri.parse(dlUrl)
+                            if (UrlRouter.isSafeWebUri(candidate)) {
+                                found = candidate
+                                break
+                            }
+                        }
+                    }
+                }
+                found
+            }
+
             if (isNewerVersion(tagName, BuildConfig.VERSION_NAME)) {
-                UpdateCheckResult.UpdateAvailable(tagName, parsedReleaseUri)
+                UpdateCheckResult.UpdateAvailable(tagName, parsedReleaseUri, apkDownloadUri)
             } else {
                 UpdateCheckResult.UpToDate
             }
