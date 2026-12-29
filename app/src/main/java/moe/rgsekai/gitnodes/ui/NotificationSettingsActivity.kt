@@ -76,9 +76,9 @@ class NotificationSettingsActivity : AppCompatActivity() {
         binding.oauthClientIdInput.setText(configStore.oauthClientId)
         val hasSavedToken = configStore.hasApiToken()
         binding.tokenInput.hint = if (hasSavedToken) {
-            getString(R.string.notif_token_saved_hint)
+            getString(R.string.notif_api_token_saved_hint)
         } else {
-            getString(R.string.notif_token_hint)
+            getString(R.string.notif_api_token_hint)
         }
         binding.clearTokenButton.visibility = if (hasSavedToken) View.VISIBLE else View.GONE
 
@@ -98,7 +98,7 @@ class NotificationSettingsActivity : AppCompatActivity() {
         binding.clearTokenButton.setOnClickListener {
             configStore.clearApiToken()
             binding.clearTokenButton.visibility = View.GONE
-            binding.tokenInput.hint = getString(R.string.notif_token_hint)
+            binding.tokenInput.hint = getString(R.string.notif_api_token_hint)
             setResult(RESULT_OK)
             Toast.makeText(this, R.string.notif_token_cleared, Toast.LENGTH_SHORT).show()
         }
@@ -204,7 +204,7 @@ class NotificationSettingsActivity : AppCompatActivity() {
                 mainHandler.post {
                     binding.getSignInCodeButton.isEnabled = true
                     binding.clearTokenButton.visibility = View.VISIBLE
-                    binding.tokenInput.hint = getString(R.string.notif_token_saved_hint)
+                    binding.tokenInput.hint = getString(R.string.notif_api_token_saved_hint)
                     binding.deviceFlowStatus.setText(R.string.notif_device_flow_success)
                     setResult(RESULT_OK)
                     Toast.makeText(this, R.string.notif_device_flow_success, Toast.LENGTH_SHORT).show()

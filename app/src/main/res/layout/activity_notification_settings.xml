@@ -42,7 +42,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:padding="16dp"
-                    android:text="@string/notif_token_guidance"
+                    android:text="@string/notif_token_guide_body"
                     android:textAppearance="?attr/textAppearanceBodySmall"
                     android:textColor="?attr/colorOnSecondaryContainer" />
             </com.google.android.material.card.MaterialCardView>
@@ -161,7 +161,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:layout_marginBottom="10dp"
-                        android:hint="@string/notif_token_hint"
+                        android:hint="@string/notif_api_token_hint"
                         app:boxCornerRadiusBottomEnd="12dp"
                         app:boxCornerRadiusBottomStart="12dp"
                         app:boxCornerRadiusTopEnd="12dp"
@@ -280,43 +280,43 @@
                         android:id="@+id/switchMaster"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/notif_setting_master" />
+                        android:text="@string/notif_toggle_master" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchWorkflows"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/notif_setting_workflows" />
+                        android:text="@string/notif_toggle_workflows" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchLivePoll"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/notif_setting_live_poll" />
+                        android:text="@string/notif_toggle_live_poll" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchIssues"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/notif_setting_issues" />
+                        android:text="@string/notif_toggle_issues" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchPrs"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/notif_setting_prs" />
+                        android:text="@string/notif_toggle_prs" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchReleases"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/notif_setting_releases" />
+                        android:text="@string/notif_toggle_releases" />
 
                     <com.google.android.material.materialswitch.MaterialSwitch
                         android:id="@+id/switchOther"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="@string/notif_setting_other" />
+                        android:text="@string/notif_toggle_other" />
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
 
