@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.RenderEffect
+import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -27,11 +29,14 @@ import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
+import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
+import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.webkit.WebViewCompat
+import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
 import moe.rgsekai.gitnodes.GitNodesApp
@@ -78,6 +83,7 @@ class MainActivity : AppCompatActivity() {
     private var isUnlocked = false
     private var awaitingExternalResult = false
     private var lastFailedUrl: String? = null
+    private var lastBottomInsetPx: Int = 0
 
     private val pollHandler = Handler(Looper.getMainLooper())
     private val pollRunnable = object : Runnable {
@@ -114,6 +120,7 @@ class MainActivity : AppCompatActivity() {
             }
             refreshFavoritesList()
             refreshProfileRepos()
+            applyTabBarStyle()
             webView?.let { wv ->
                 WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode)
                 if (result.resultCode == RESULT_OK) {
@@ -152,6 +159,7 @@ class MainActivity : AppCompatActivity() {
         setupQuickHub()
         setupNotificationCenter()
         setupBottomNavigation()
+        applyTabBarStyle()
         setupOfflineView()
         requestNotificationPermissionIfNeeded()
 
@@ -238,8 +246,100 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, 0)
-            binding.bottomNav.setPadding(0, 0, 0, bars.bottom)
+            lastBottomInsetPx = bars.bottom
+            applyTabBarStyle()
             insets
+        }
+    }
+
+    private fun applyTabBarStyle() {
+        val density = resources.displayMetrics.density
+        val isFloating = configStore.tabBarLayout == ConfigStore.TAB_LAYOUT_FLOATING
+        val surfaceMode = configStore.tabBarSurface
+        val isOverlay = isFloating || surfaceMode != ConfigStore.TAB_SURFACE_SOLID
+
+        val cardParams = binding.bottomNavCard.layoutParams as ConstraintLayout.LayoutParams
+        if (isFloating) {
+            val hMargin = (16 * density).toInt()
+            val bMargin = (10 * density).toInt() + lastBottomInsetPx
+            cardParams.setMargins(hMargin, 0, hMargin, bMargin)
+            binding.bottomNavCard.radius = 28 * density
+            binding.bottomNavCard.cardElevation = 8 * density
+            binding.bottomNav.setPadding(0, 0, 0, 0)
+            binding.bottomNavDivider.visibility = View.GONE
+        } else {
+            cardParams.setMargins(0, 0, 0, 0)
+            binding.bottomNavCard.radius = 0f
+            binding.bottomNavCard.cardElevation = if (surfaceMode == ConfigStore.TAB_SURFACE_SOLID) 0f else 6 * density
+            binding.bottomNav.setPadding(0, 0, 0, lastBottomInsetPx)
+            binding.bottomNavDivider.visibility =
+                if (surfaceMode == ConfigStore.TAB_SURFACE_SOLID) View.VISIBLE else View.GONE
+        }
+        binding.bottomNavCard.layoutParams = cardParams
+
+        val baseSurfaceColor = MaterialColors.getColor(
+            binding.bottomNavCard,
+            com.google.android.material.R.attr.colorSurfaceContainer
+        )
+        val strokeColor = MaterialColors.getColor(
+            binding.bottomNavCard,
+            com.google.android.material.R.attr.colorOutlineVariant
+        )
+
+        when (surfaceMode) {
+            ConfigStore.TAB_SURFACE_TRANSLUCENT -> {
+                binding.bottomNavCard.setCardBackgroundColor(ColorUtils.setAlphaComponent(baseSurfaceColor, 208))
+                binding.bottomNavCard.strokeWidth = (1 * density).toInt()
+                binding.bottomNavCard.strokeColor = ColorUtils.setAlphaComponent(strokeColor, 110)
+                setBlurBackdrop(enabled = false, baseSurfaceColor = baseSurfaceColor)
+            }
+            ConfigStore.TAB_SURFACE_BLUR -> {
+                binding.bottomNavCard.setCardBackgroundColor(ColorUtils.setAlphaComponent(baseSurfaceColor, 172))
+                binding.bottomNavCard.strokeWidth = (1 * density).toInt()
+                binding.bottomNavCard.strokeColor = ColorUtils.setAlphaComponent(strokeColor, 140)
+                setBlurBackdrop(enabled = true, baseSurfaceColor = baseSurfaceColor)
+            }
+            else -> {
+                binding.bottomNavCard.setCardBackgroundColor(baseSurfaceColor)
+                binding.bottomNavCard.strokeWidth = if (isFloating) (1 * density).toInt() else 0
+                binding.bottomNavCard.strokeColor = ColorUtils.setAlphaComponent(strokeColor, 80)
+                setBlurBackdrop(enabled = false, baseSurfaceColor = baseSurfaceColor)
+            }
+        }
+
+        val targetBottomId = if (isOverlay) ConstraintLayout.LayoutParams.PARENT_ID else R.id.bottomNavCard
+        listOf(
+            binding.swipeRefresh,
+            binding.quickHubView.root,
+            binding.notificationCenterView.root,
+            binding.offlineView.root
+        ).forEach { contentView ->
+            val lp = contentView.layoutParams as ConstraintLayout.LayoutParams
+            if (isOverlay && lp.bottomToBottom != ConstraintLayout.LayoutParams.PARENT_ID) {
+                lp.bottomToTop = ConstraintLayout.LayoutParams.UNSET
+                lp.bottomToBottom = ConstraintLayout.LayoutParams.PARENT_ID
+                contentView.layoutParams = lp
+            } else if (!isOverlay && lp.bottomToTop != targetBottomId) {
+                lp.bottomToBottom = ConstraintLayout.LayoutParams.UNSET
+                lp.bottomToTop = targetBottomId
+                contentView.layoutParams = lp
+            }
+        }
+    }
+
+    private fun setBlurBackdrop(enabled: Boolean, baseSurfaceColor: Int) {
+        val backdrop = binding.bottomNavBlurBackdrop
+        if (!enabled) {
+            backdrop.visibility = View.GONE
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                backdrop.setRenderEffect(null)
+            }
+            return
+        }
+        backdrop.visibility = View.VISIBLE
+        backdrop.setBackgroundColor(ColorUtils.setAlphaComponent(baseSurfaceColor, 140))
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            backdrop.setRenderEffect(RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP))
         }
     }
 
@@ -873,7 +973,7 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefresh.visibility = View.GONE
         binding.quickHubView.root.visibility = View.GONE
         binding.notificationCenterView.root.visibility = View.GONE
-        binding.bottomNav.visibility = View.GONE
+        binding.bottomNavCard.visibility = View.GONE
         binding.bottomNavDivider.visibility = View.GONE
         binding.webviewMissingView.root.visibility = View.VISIBLE
         binding.webviewMissingView.openWebViewSettingsButton.setOnClickListener {
@@ -892,7 +992,7 @@ class MainActivity : AppCompatActivity() {
         customViewCallback = callback
         binding.fullscreenContainer.addView(view)
         binding.fullscreenContainer.visibility = View.VISIBLE
-        binding.bottomNav.visibility = View.GONE
+        binding.bottomNavCard.visibility = View.GONE
         binding.bottomNavDivider.visibility = View.GONE
     }
 
@@ -902,8 +1002,8 @@ class MainActivity : AppCompatActivity() {
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         binding.fullscreenContainer.visibility = View.GONE
-        binding.bottomNav.visibility = View.VISIBLE
-        binding.bottomNavDivider.visibility = View.VISIBLE
+        binding.bottomNavCard.visibility = View.VISIBLE
+        applyTabBarStyle()
     }
 
     private fun extractIntentUri(intent: Intent?): Uri? {

@@ -253,6 +253,14 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getInt(PREF_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         set(value) = settingsPrefs.edit().putInt(PREF_THEME_MODE, value).apply()
 
+    var tabBarLayout: Int
+        get() = settingsPrefs.getInt(PREF_TAB_BAR_LAYOUT, TAB_LAYOUT_EDGE)
+        set(value) = settingsPrefs.edit().putInt(PREF_TAB_BAR_LAYOUT, value).apply()
+
+    var tabBarSurface: Int
+        get() = settingsPrefs.getInt(PREF_TAB_BAR_SURFACE, TAB_SURFACE_SOLID)
+        set(value) = settingsPrefs.edit().putInt(PREF_TAB_BAR_SURFACE, value).apply()
+
     var isNotificationsMasterEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
         set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_MASTER, value).apply()
@@ -321,6 +329,15 @@ class ConfigStore(context: Context) {
         private const val PREF_API_TOKEN = "api_token"
         private const val PREF_PROFILE_USERNAME = "profile_username"
         private const val PREF_THEME_MODE = "theme_mode"
+        private const val PREF_TAB_BAR_LAYOUT = "tab_bar_layout"
+        private const val PREF_TAB_BAR_SURFACE = "tab_bar_surface"
+
+        const val TAB_LAYOUT_EDGE = 0
+        const val TAB_LAYOUT_FLOATING = 1
+
+        const val TAB_SURFACE_SOLID = 0
+        const val TAB_SURFACE_TRANSLUCENT = 1
+        const val TAB_SURFACE_BLUR = 2
         private const val PREF_NOTIF_MASTER = "notif_master_enabled"
         private const val PREF_NOTIF_LIVE_WORKFLOWS = "notif_live_workflows"
         private const val PREF_NOTIF_ISSUES = "notif_issues_enabled"

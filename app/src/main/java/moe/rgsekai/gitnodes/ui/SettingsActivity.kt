@@ -60,6 +60,20 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.themeToggleGroup.check(checkedThemeId)
 
+        val checkedTabLayoutId = if (configStore.tabBarLayout == ConfigStore.TAB_LAYOUT_FLOATING) {
+            R.id.btnTabFloating
+        } else {
+            R.id.btnTabEdge
+        }
+        binding.tabLayoutToggleGroup.check(checkedTabLayoutId)
+
+        val checkedTabSurfaceId = when (configStore.tabBarSurface) {
+            ConfigStore.TAB_SURFACE_TRANSLUCENT -> R.id.btnTabTranslucent
+            ConfigStore.TAB_SURFACE_BLUR -> R.id.btnTabBlur
+            else -> R.id.btnTabSolid
+        }
+        binding.tabSurfaceToggleGroup.check(checkedTabSurfaceId)
+
         binding.switchDocsInApp.isChecked = configStore.isOpenDocsInApp
         binding.switchExternalCustomTab.isChecked = configStore.isExternalCustomTab
         binding.switchDesktopMode.isChecked = configStore.isDesktopMode
@@ -90,6 +104,26 @@ class SettingsActivity : AppCompatActivity() {
                 AppCompatDelegate.setDefaultNightMode(mode)
                 setResult(RESULT_OK)
             }
+        }
+
+        binding.tabLayoutToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            configStore.tabBarLayout = if (checkedId == R.id.btnTabFloating) {
+                ConfigStore.TAB_LAYOUT_FLOATING
+            } else {
+                ConfigStore.TAB_LAYOUT_EDGE
+            }
+            setResult(RESULT_OK)
+        }
+
+        binding.tabSurfaceToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            configStore.tabBarSurface = when (checkedId) {
+                R.id.btnTabTranslucent -> ConfigStore.TAB_SURFACE_TRANSLUCENT
+                R.id.btnTabBlur -> ConfigStore.TAB_SURFACE_BLUR
+                else -> ConfigStore.TAB_SURFACE_SOLID
+            }
+            setResult(RESULT_OK)
         }
 
         binding.editEndpointsButton.setOnClickListener {
