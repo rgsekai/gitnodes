@@ -60,7 +60,7 @@ object AboutDialog {
         val checkUpdatesBtn = MaterialButton(
             context,
             null,
-            com.google.android.material.R.attr.materialButtonTonalStyle
+            com.google.android.material.R.attr.materialButtonOutlinedStyle
         ).apply {
             text = context.getString(R.string.about_check_updates)
             isEnabled = config.canCheckUpdates()
