@@ -130,11 +130,12 @@ class OrbitBottomBar @JvmOverloads constructor(
         when (styleMode) {
             ConfigStore.NAV_STYLE_DOCKED_BAR -> {
                 containerLp.width = LayoutParams.MATCH_PARENT
-                containerLp.height = (64 * d).toInt()
+                containerLp.height = (66 * d).toInt()
                 containerLp.gravity = Gravity.BOTTOM
                 containerLp.setMargins(0, 0, 0, 0)
                 setPadding(0, 0, 0, bottomInsetPx)
                 setBackgroundColor(surfaceContainer)
+                barContainer.setPadding((6 * d).toInt(), (4 * d).toInt(), (6 * d).toInt(), (4 * d).toInt())
                 barContainer.background = GradientDrawable().apply {
                     setColor(surfaceContainer)
                     setStroke((1 * d).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(outline, 140))
@@ -191,15 +192,15 @@ class OrbitBottomBar @JvmOverloads constructor(
 
             else -> { // NAV_STYLE_FLOATING_PILL
                 containerLp.width = LayoutParams.MATCH_PARENT
-                containerLp.height = (64 * d).toInt()
+                containerLp.height = (66 * d).toInt()
                 containerLp.gravity = Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
-                val hMargin = (16 * d).toInt()
+                val hMargin = (14 * d).toInt()
                 val bMargin = (12 * d).toInt() + bottomInsetPx
                 containerLp.setMargins(hMargin, 0, hMargin, bMargin)
-                barContainer.setPadding((8 * d).toInt(), (6 * d).toInt(), (8 * d).toInt(), (6 * d).toInt())
+                barContainer.setPadding((6 * d).toInt(), (5 * d).toInt(), (6 * d).toInt(), (5 * d).toInt())
                 barContainer.background = GradientDrawable().apply {
                     setColor(surfaceContainer)
-                    cornerRadius = 32 * d
+                    cornerRadius = 33 * d
                     setStroke((1 * d).toInt().coerceAtLeast(1), ColorUtils.setAlphaComponent(outline, 150))
                 }
                 barContainer.elevation = 10 * d
@@ -326,23 +327,26 @@ class OrbitBottomBar @JvmOverloads constructor(
                         0,
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         1f
-                    )
-                    val pillWrap = FrameLayout(context).apply {
-                        setPadding((16 * d).toInt(), (4 * d).toInt(), (16 * d).toInt(), (4 * d).toInt())
-                        background = if (isSelected) {
-                            GradientDrawable().apply {
-                                setColor(ColorUtils.setAlphaComponent(primary, 46))
-                                cornerRadius = 14 * d
-                            }
-                        } else null
-                        addView(iconWithBadge(if (isSelected) primary else fg, 22))
+                    ).apply {
+                        setMargins((2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt(), (2 * d).toInt())
                     }
-                    addView(pillWrap)
+                    background = if (isSelected) {
+                        GradientDrawable().apply {
+                            setColor(ColorUtils.setAlphaComponent(primary, 42))
+                            cornerRadius = 18 * d
+                        }
+                    } else null
+                    addView(iconWithBadge(if (isSelected) primary else fg, 21))
                     val tv = TextView(context).apply {
                         text = context.getString(tab.labelRes)
                         textSize = 11f
                         maxLines = 1
-                        setTextColor(fg)
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        setTextColor(if (isSelected) primary else fg)
                         setTypeface(
                             typeface,
                             if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
@@ -363,12 +367,17 @@ class OrbitBottomBar @JvmOverloads constructor(
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         1f
                     )
-                    addView(iconWithBadge(if (isSelected) primary else fg, 23))
+                    addView(iconWithBadge(if (isSelected) primary else fg, 22))
                     val tv = TextView(context).apply {
                         text = context.getString(tab.labelRes)
                         textSize = 10.5f
                         maxLines = 1
-                        setTextColor(fg)
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        setTextColor(if (isSelected) primary else fg)
                         setTypeface(
                             typeface,
                             if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
@@ -388,23 +397,26 @@ class OrbitBottomBar @JvmOverloads constructor(
                         0,
                         LinearLayout.LayoutParams.MATCH_PARENT,
                         1f
-                    )
-                    val pillWrap = FrameLayout(context).apply {
-                        setPadding((14 * d).toInt(), (4 * d).toInt(), (14 * d).toInt(), (4 * d).toInt())
-                        background = if (isSelected) {
-                            GradientDrawable().apply {
-                                setColor(ColorUtils.setAlphaComponent(primary, 46))
-                                cornerRadius = 14 * d
-                            }
-                        } else null
-                        addView(iconWithBadge(if (isSelected) primary else fg, 20))
+                    ).apply {
+                        setMargins((2 * d).toInt(), (1 * d).toInt(), (2 * d).toInt(), (1 * d).toInt())
                     }
-                    addView(pillWrap)
+                    background = if (isSelected) {
+                        GradientDrawable().apply {
+                            setColor(ColorUtils.setAlphaComponent(primary, 44))
+                            cornerRadius = 24 * d
+                        }
+                    } else null
+                    addView(iconWithBadge(if (isSelected) primary else fg, 20))
                     val tv = TextView(context).apply {
                         text = context.getString(tab.labelRes)
                         textSize = 10.5f
                         maxLines = 1
-                        setTextColor(fg)
+                        gravity = Gravity.CENTER
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.WRAP_CONTENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
+                        setTextColor(if (isSelected) primary else fg)
                         setTypeface(
                             typeface,
                             if (isSelected) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL
