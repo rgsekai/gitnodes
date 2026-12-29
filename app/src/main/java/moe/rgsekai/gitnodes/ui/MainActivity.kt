@@ -597,6 +597,7 @@ class MainActivity : AppCompatActivity() {
             }
         )
         quick.favoritesRecycler.layoutManager = LinearLayoutManager(this)
+        quick.favoritesRecycler.itemAnimator = null
         quick.favoritesRecycler.adapter = favoritesAdapter
         quick.addFavoriteButton.setOnClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
