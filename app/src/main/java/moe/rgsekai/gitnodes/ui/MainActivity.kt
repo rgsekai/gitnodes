@@ -98,13 +98,13 @@ class MainActivity : AppCompatActivity() {
     private val pollHandler = Handler(Looper.getMainLooper())
     private val pollRunnable = object : Runnable {
         override fun run() {
-            if (currentTab == TabPage.CENTER &&
-                configStore.isNotificationsMasterEnabled &&
+            if (configStore.isNotificationsMasterEnabled &&
                 configStore.isLiveWorkflowsEnabled &&
                 configStore.isLivePollingEnabled
             ) {
                 refreshNotificationCenter(showSpinner = false)
-                pollHandler.postDelayed(this, LIVE_POLL_INTERVAL_MS)
+                val interval = if (currentTab == TabPage.CENTER) LIVE_POLL_INTERVAL_MS else BACKGROUND_TAB_POLL_MS
+                pollHandler.postDelayed(this, interval)
             }
         }
     }
@@ -195,7 +195,10 @@ class MainActivity : AppCompatActivity() {
                 onFailure = { finishAffinity() }
             )
         }
-        if (currentTab == TabPage.CENTER) {
+        if (configStore.isNotificationsMasterEnabled &&
+            configStore.isLiveWorkflowsEnabled &&
+            configStore.isLivePollingEnabled
+        ) {
             startLivePollingIfEnabled()
         }
     }
@@ -915,7 +918,10 @@ class MainActivity : AppCompatActivity() {
         notificationRepository.fetchAll { result ->
             nc.notifSwipeRefresh.isRefreshing = false
             cachedNotifications = result.items
-            applyNotificationFilter(apiConfigured = result.apiConfigured)
+            applyNotificationFilter(
+                apiConfigured = result.apiConfigured,
+                rateLimited = result.rateLimited
+            )
             updateCenterTabBadge(result.items)
             if (result.hasActiveWorkflows &&
                 configStore.isNotificationsMasterEnabled &&
@@ -970,7 +976,10 @@ class MainActivity : AppCompatActivity() {
             .show()
     }
 
-    private fun applyNotificationFilter(apiConfigured: Boolean = configStore.getConfig().apiHost.isNotBlank()) {
+    private fun applyNotificationFilter(
+        apiConfigured: Boolean = configStore.getConfig().apiHost.isNotBlank(),
+        rateLimited: Boolean = false
+    ) {
         val nc = binding.notificationCenterView
         val filtered = when (currentNotifFilter) {
             NotifFilter.ALL -> cachedNotifications
@@ -990,12 +999,12 @@ class MainActivity : AppCompatActivity() {
         if (filtered.isEmpty()) {
             nc.notifEmptyText.visibility = View.VISIBLE
             val hasUserScope = configStore.watchedRepos.isNotEmpty() ||
-                configStore.favoriteRepos.isNotEmpty() ||
                 configStore.profileUsername.isNotBlank() ||
-                configStore.apiToken.isNotBlank()
+                configStore.hasApiToken()
             nc.notifEmptyText.text = when {
                 !configStore.isNotificationsMasterEnabled -> getString(R.string.notif_empty_disabled)
                 !apiConfigured -> getString(R.string.notif_empty_unconfigured)
+                rateLimited -> getString(R.string.notif_empty_rate_limited)
                 !hasUserScope -> getString(R.string.notif_empty_no_account)
                 else -> getString(R.string.notif_empty_none)
             }
@@ -1006,12 +1015,12 @@ class MainActivity : AppCompatActivity() {
 
     private fun startLivePollingIfEnabled() {
         stopLivePolling()
-        if (currentTab == TabPage.CENTER &&
-            configStore.isNotificationsMasterEnabled &&
+        if (configStore.isNotificationsMasterEnabled &&
             configStore.isLiveWorkflowsEnabled &&
             configStore.isLivePollingEnabled
         ) {
-            pollHandler.postDelayed(pollRunnable, LIVE_POLL_INTERVAL_MS)
+            val interval = if (currentTab == TabPage.CENTER) LIVE_POLL_INTERVAL_MS else BACKGROUND_TAB_POLL_MS
+            pollHandler.postDelayed(pollRunnable, interval)
         }
     }
 
@@ -1105,7 +1114,7 @@ class MainActivity : AppCompatActivity() {
             refreshNotificationCenter(showSpinner = cachedNotifications.isEmpty())
             startLivePollingIfEnabled()
         } else {
-            stopLivePolling()
+            startLivePollingIfEnabled()
         }
 
         if (updateNavSelection) {
@@ -1292,5 +1301,6 @@ class MainActivity : AppCompatActivity() {
 
     companion object {
         private const val LIVE_POLL_INTERVAL_MS = 10_000L
+        private const val BACKGROUND_TAB_POLL_MS = 30_000L
     }
 }

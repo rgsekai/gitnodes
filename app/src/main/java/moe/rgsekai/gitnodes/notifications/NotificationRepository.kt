@@ -30,7 +30,8 @@ import java.util.concurrent.Executors
 data class NotificationFeedResult(
     val items: List<NotificationItem>,
     val hasActiveWorkflows: Boolean,
-    val apiConfigured: Boolean
+    val apiConfigured: Boolean,
+    val rateLimited: Boolean = false
 )
 
 class NotificationRepository(
@@ -122,19 +123,20 @@ class NotificationRepository(
         executor.execute {
             val collected = mutableListOf<NotificationItem>()
             var hasActive = false
+            var rateLimited = false
             val token = configStore.apiToken
-            val configuredRepos = (configStore.watchedRepos + configStore.favoriteRepos).distinct()
+            val watched = configStore.watchedRepos.distinct()
             val username = configStore.profileUsername
             val repos = when {
-                configuredRepos.isNotEmpty() -> configuredRepos
-                token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token).take(8)
-                username.isNotBlank() -> fetchPublicUserReposSync(config, username).take(8)
+                watched.isNotEmpty() -> watched.take(5)
+                token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token).take(4)
+                username.isNotBlank() -> fetchPublicUserReposSync(config, username).take(4)
                 else -> emptyList()
             }
 
             if (configStore.isLiveWorkflowsEnabled) {
                 for (slug in repos) {
-                    val runs = fetchWorkflowRuns(config, slug, token)
+                    val runs = fetchWorkflowRuns(config, slug, token) { rateLimited = true }
                     for (item in runs) {
                         if (item.status == NotificationStatus.IN_PROGRESS || item.status == NotificationStatus.QUEUED) {
                             hasActive = true
@@ -151,19 +153,19 @@ class NotificationRepository(
             }
 
             if (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled) {
-                for (slug in repos.take(5)) {
+                for (slug in repos.take(3)) {
                     collected.addAll(fetchRepoEvents(config, slug, token))
                 }
             }
 
             if (configStore.isOtherNotificationsEnabled) {
-                for (slug in repos.take(5)) {
+                for (slug in repos.take(3)) {
                     collected.addAll(fetchRepoCommits(config, slug, token))
                 }
             }
 
             if (configStore.isReleaseAlertsEnabled) {
-                for (slug in repos.take(5)) {
+                for (slug in repos.take(3)) {
                     fetchLatestRelease(config, slug, token)?.let { collected.add(it) }
                 }
             }
@@ -177,7 +179,8 @@ class NotificationRepository(
                     NotificationFeedResult(
                         items = sorted,
                         hasActiveWorkflows = hasActive,
-                        apiConfigured = true
+                        apiConfigured = true,
+                        rateLimited = rateLimited && sorted.isEmpty()
                     )
                 )
             }
@@ -214,10 +217,11 @@ class NotificationRepository(
     private fun fetchWorkflowRuns(
         config: AppConfig,
         slug: String,
-        token: String
+        token: String,
+        onRateLimited: () -> Unit = {}
     ): List<NotificationItem> {
         val apiUri = config.buildWorkflowRunsApiUri(slug) ?: return emptyList()
-        val body = httpGet(apiUri, token) ?: return emptyList()
+        val body = httpGet(apiUri, token, onRateLimited) ?: return emptyList()
         return try {
             val root = JSONObject(body)
             val runs = root.optJSONArray("workflow_runs") ?: return emptyList()
@@ -523,7 +527,7 @@ class NotificationRepository(
         }
     }
 
-    private fun httpGet(uri: Uri, token: String): String? {
+    private fun httpGet(uri: Uri, token: String, onRateLimited: () -> Unit = {}): String? {
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
@@ -535,6 +539,10 @@ class NotificationRepository(
                 if (token.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $token")
                 }
+            }
+            if (connection.responseCode == 403 || connection.responseCode == 429) {
+                onRateLimited()
+                return null
             }
             if (connection.responseCode !in 200..299) {
                 return null
