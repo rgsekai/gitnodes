@@ -7,6 +7,8 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -40,10 +42,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
+import androidx.recyclerview.widget.RecyclerView
 import androidx.webkit.WebViewCompat
+import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import org.json.JSONArray
+import org.json.JSONObject
+import moe.rgsekai.gitnodes.tabs.BrowserTab
+import moe.rgsekai.gitnodes.tabs.TabSwitcherAdapter
+import moe.rgsekai.gitnodes.tabs.TabThumbAdapter
 import moe.rgsekai.gitnodes.GitNodesApp
 import moe.rgsekai.gitnodes.R
 import moe.rgsekai.gitnodes.config.ConfigStore
@@ -77,8 +87,13 @@ class MainActivity : AppCompatActivity() {
     private lateinit var notificationRepository: NotificationRepository
     private lateinit var favoritesAdapter: FavoritesAdapter
     private lateinit var notificationAdapter: NotificationAdapter
+    private lateinit var tabSwitcherAdapter: TabSwitcherAdapter
+    private lateinit var tabThumbAdapter: TabThumbAdapter
 
-    private var webView: WebView? = null
+    private val browserTabs = mutableListOf<BrowserTab>()
+    private var activeBrowserTab: BrowserTab? = null
+    private val webView: WebView?
+        get() = activeBrowserTab?.webView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
@@ -160,7 +175,7 @@ class MainActivity : AppCompatActivity() {
         applyEdgeToEdgeInsets()
         setupBackNavigation()
 
-        if (!initializeWebView(savedInstanceState)) {
+        if (!initializeBrowserTabs(savedInstanceState)) {
             showWebViewMissing()
             return
         }
@@ -169,6 +184,7 @@ class MainActivity : AppCompatActivity() {
         setupQuickHub()
         setupNotificationCenter()
         setupBottomNavigation()
+        setupTabSwitcher()
         setupDownloadCard()
         applyTabBarStyle()
         setupOfflineView()
@@ -177,7 +193,7 @@ class MainActivity : AppCompatActivity() {
         if (savedInstanceState == null) {
             val intentUri = extractIntentUri(intent)
             if (intentUri != null) {
-                webView?.loadUrl(intentUri.toString())
+                openUrlInNewTab(intentUri, selectHomeTab = true)
             } else {
                 val restoredTab = when (configStore.lastSelectedTab) {
                     TabPage.QUICK.name -> TabPage.QUICK
@@ -188,22 +204,15 @@ class MainActivity : AppCompatActivity() {
                 if (restoredTab != TabPage.HOME_WEB) {
                     switchTab(restoredTab, updateNavSelection = true)
                 }
-                val initialUri = when (restoredTab) {
-                    TabPage.PROFILE_WEB -> {
-                        pendingRestoreScrollY = configStore.lastProfileScrollY
-                        parseSafeUrl(configStore.lastProfileUrl)
-                            ?: configStore.profileUsername.takeIf { it.isNotBlank() }?.let {
-                                config.buildProfileUri(it)
-                            }
-                            ?: config.baseUri()
+                val tab = activeBrowserTab
+                if (tab != null) {
+                    tab.pendingRestoreScrollY = tab.scrollY
+                    val targetUrl = tab.url.ifBlank {
+                        config.baseUri()?.toString().orEmpty()
                     }
-                    else -> {
-                        pendingRestoreScrollY = configStore.lastHomeScrollY
-                        parseSafeUrl(configStore.lastHomeUrl) ?: config.baseUri()
+                    if (targetUrl.isNotBlank()) {
+                        tab.webView?.loadUrl(targetUrl)
                     }
-                }
-                if (initialUri != null) {
-                    webView?.loadUrl(initialUri.toString())
                 }
             }
         }
@@ -239,6 +248,7 @@ class MainActivity : AppCompatActivity() {
     override fun onPause() {
         super.onPause()
         saveCurrentWebTabState()
+        persistBrowserTabs()
         stopLivePolling()
         CookieManager.getInstance().flush()
         webView?.onPause()
@@ -271,14 +281,20 @@ class MainActivity : AppCompatActivity() {
     override fun onDestroy() {
         DownloadHandler.setListener(null)
         stopLivePolling()
-        webView?.let { wv ->
-            (wv.parent as? ViewGroup)?.removeView(wv)
-            wv.stopLoading()
-            wv.setDownloadListener(null)
-            wv.webChromeClient = null
-            wv.destroy()
+        browserTabs.forEach { tab ->
+            tab.webView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.setDownloadListener(null)
+                wv.webChromeClient = null
+                wv.destroy()
+            }
+            tab.webView = null
+            tab.previewBitmap?.recycle()
+            tab.previewBitmap = null
         }
-        webView = null
+        browserTabs.clear()
+        activeBrowserTab = null
         super.onDestroy()
     }
 
@@ -315,6 +331,7 @@ class MainActivity : AppCompatActivity() {
         binding.rootContainer.setBackgroundColor(bgColor)
         binding.quickHubView.root.setBackgroundColor(bgColor)
         binding.notificationCenterView.root.setBackgroundColor(bgColor)
+        binding.tabSwitcherView.tabSwitcherRoot.setBackgroundColor(bgColor)
 
         binding.orbitBottomBar.setStyle(configStore.navbarStyle, lastBottomInsetPx)
         if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
@@ -359,6 +376,10 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
+                if (binding.tabSwitcherView.tabSwitcherRoot.visibility == View.VISIBLE) {
+                    hideTabSwitcher()
+                    return
+                }
                 if (customView != null) {
                     exitFullscreen()
                     return
@@ -379,16 +400,27 @@ class MainActivity : AppCompatActivity() {
         })
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private fun initializeWebView(savedInstanceState: Bundle?): Boolean {
+    private fun initializeBrowserTabs(savedInstanceState: Bundle?): Boolean {
         if (WebViewCompat.getCurrentWebViewPackage(this) == null) {
             return false
         }
 
+        val config = configStore.getConfig()
+        val defaultUrl = config.baseUri()?.toString().orEmpty()
+        restoreBrowserTabsFromPrefs(defaultUrl)
+
+        val activeTab = activeBrowserTab ?: return false
+        val wv = createWebViewForTab(activeTab, savedInstanceState) ?: return false
+        wv.visibility = View.VISIBLE
+        return true
+    }
+
+    @SuppressLint("ClickableViewAccessibility")
+    private fun createWebViewForTab(tab: BrowserTab, savedInstanceState: Bundle? = null): WebView? {
         val wv = try {
             WebView(this)
         } catch (_: Throwable) {
-            return false
+            return null
         }
 
         wv.layoutParams = ViewGroup.LayoutParams(
@@ -405,40 +437,55 @@ class MainActivity : AppCompatActivity() {
             context = this,
             configStore = configStore,
             onPageStarted = { url ->
-                lastFailedUrl = url
-                isWebDrawerOpen = false
-                binding.swipeRefresh.isEnabled = true
-                if (!configStore.isHideBarOnScroll) {
-                    binding.orbitBottomBar.setBarHidden(false)
-                }
-                hideOfflineView()
-                if (currentTab == TabPage.HOME_WEB || currentTab == TabPage.PROFILE_WEB) {
-                    binding.progressBar.visibility = View.VISIBLE
+                if (tab == activeBrowserTab) {
+                    lastFailedUrl = url
+                    isWebDrawerOpen = false
+                    binding.swipeRefresh.isEnabled = true
+                    if (!configStore.isHideBarOnScroll) {
+                        binding.orbitBottomBar.setBarHidden(false)
+                    }
+                    hideOfflineView()
+                    if (currentTab == TabPage.HOME_WEB || currentTab == TabPage.PROFILE_WEB) {
+                        binding.progressBar.visibility = View.VISIBLE
+                    }
                 }
             },
             onPageFinished = { url ->
-                binding.progressBar.visibility = View.GONE
-                binding.swipeRefresh.isRefreshing = false
+                if (tab == activeBrowserTab) {
+                    binding.progressBar.visibility = View.GONE
+                    binding.swipeRefresh.isRefreshing = false
+                }
                 if (!url.isNullOrBlank() && UrlRouter.isSafeWebUri(Uri.parse(url))) {
-                    if (currentTab == TabPage.HOME_WEB) {
+                    tab.url = url
+                    if (tab == activeBrowserTab && currentTab == TabPage.HOME_WEB) {
                         configStore.lastHomeUrl = url
-                    } else if (currentTab == TabPage.PROFILE_WEB) {
+                    } else if (tab == activeBrowserTab && currentTab == TabPage.PROFILE_WEB) {
                         configStore.lastProfileUrl = url
                     }
                 }
-                val targetY = pendingRestoreScrollY
+                val pageTitle = wv.title?.trim().orEmpty()
+                if (pageTitle.isNotEmpty() && pageTitle != "about:blank") {
+                    tab.title = pageTitle
+                }
+                val targetY = if (tab.pendingRestoreScrollY > 0) tab.pendingRestoreScrollY else pendingRestoreScrollY
                 if (targetY > 0) {
+                    tab.pendingRestoreScrollY = -1
                     pendingRestoreScrollY = -1
                     wv.postDelayed({ wv.scrollTo(0, targetY) }, 100L)
                 } else {
+                    tab.pendingRestoreScrollY = -1
                     pendingRestoreScrollY = -1
                 }
+                wv.postDelayed({ captureTabPreview(tab) }, 220L)
+                persistBrowserTabs()
             },
             onMainFrameError = {
-                binding.progressBar.visibility = View.GONE
-                binding.swipeRefresh.isRefreshing = false
-                if (currentTab == TabPage.HOME_WEB || currentTab == TabPage.PROFILE_WEB) {
-                    showOfflineView()
+                if (tab == activeBrowserTab) {
+                    binding.progressBar.visibility = View.GONE
+                    binding.swipeRefresh.isRefreshing = false
+                    if (currentTab == TabPage.HOME_WEB || currentTab == TabPage.PROFILE_WEB) {
+                        showOfflineView()
+                    }
                 }
             },
             onSslErrorBlocked = {
@@ -534,12 +581,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
-            if (currentTab == TabPage.HOME_WEB) {
-                configStore.lastHomeScrollY = scrollY
-            } else if (currentTab == TabPage.PROFILE_WEB) {
-                configStore.lastProfileScrollY = scrollY
+            tab.scrollY = scrollY
+            if (tab == activeBrowserTab) {
+                if (currentTab == TabPage.HOME_WEB) {
+                    configStore.lastHomeScrollY = scrollY
+                } else if (currentTab == TabPage.PROFILE_WEB) {
+                    configStore.lastProfileScrollY = scrollY
+                }
+                handleScrollDelta(scrollY - oldScrollY, atTop = scrollY <= 0)
             }
-            handleScrollDelta(scrollY - oldScrollY, atTop = scrollY <= 0)
         }
 
         if (savedInstanceState != null) {
@@ -547,8 +597,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         binding.webViewContainer.addView(wv)
-        webView = wv
-        return true
+        tab.webView = wv
+        pruneBackgroundWebViews()
+        return wv
     }
 
     private fun setupSwipeRefresh() {
@@ -897,6 +948,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun showWebContextMenu(uri: Uri) {
         val options = arrayOf(
+            getString(R.string.context_open_new_tab),
             getString(R.string.context_copy_url),
             getString(R.string.share_chooser_title),
             getString(R.string.menu_open_browser)
@@ -905,19 +957,20 @@ class MainActivity : AppCompatActivity() {
             .setTitle(uri.toString())
             .setItems(options) { _, which ->
                 when (which) {
-                    0 -> {
+                    0 -> openUrlInNewTab(uri, selectHomeTab = true)
+                    1 -> {
                         val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
                         clipboard?.setPrimaryClip(ClipData.newPlainText("URL", uri.toString()))
                         Toast.makeText(this, R.string.context_url_copied, Toast.LENGTH_SHORT).show()
                     }
-                    1 -> {
+                    2 -> {
                         val shareIntent = Intent(Intent.ACTION_SEND).apply {
                             type = "text/plain"
                             putExtra(Intent.EXTRA_TEXT, uri.toString())
                         }
                         startActivity(Intent.createChooser(shareIntent, getString(R.string.share_chooser_title)))
                     }
-                    2 -> UrlRouter.openExternal(this, uri, useCustomTab = true)
+                    3 -> UrlRouter.openExternal(this, uri, useCustomTab = true)
                 }
             }
             .show()
@@ -1063,8 +1116,7 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 R.id.nav_settings -> {
-                    awaitingExternalResult = true
-                    settingsLauncher.launch(Intent(this, SettingsActivity::class.java))
+                    showMoreActionSheet()
                     false
                 }
                 else -> false
@@ -1419,10 +1471,329 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun setupTabSwitcher() {
+        val ts = binding.tabSwitcherView
+        tabSwitcherAdapter = TabSwitcherAdapter(
+            onTabClick = { tab ->
+                switchToBrowserTab(tab)
+                hideTabSwitcher()
+            },
+            onTabClose = { tab ->
+                closeBrowserTab(tab)
+            }
+        )
+        val carouselLm = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        ts.tabCarouselRecycler.layoutManager = carouselLm
+        ts.tabCarouselRecycler.adapter = tabSwitcherAdapter
+        PagerSnapHelper().attachToRecyclerView(ts.tabCarouselRecycler)
+
+        tabThumbAdapter = TabThumbAdapter { pos ->
+            ts.tabCarouselRecycler.smoothScrollToPosition(pos)
+        }
+        ts.tabThumbRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        ts.tabThumbRecycler.adapter = tabThumbAdapter
+
+        ts.tabNewButton.setOnClickListener {
+            val base = configStore.getConfig().baseUri()
+            if (base != null) {
+                openUrlInNewTab(base, selectHomeTab = true)
+            }
+            hideTabSwitcher()
+        }
+        ts.tabCloseAllButton.setOnClickListener {
+            closeAllAndOpenFreshTab()
+        }
+        ts.tabDoneButton.setOnClickListener {
+            hideTabSwitcher()
+        }
+    }
+
+    private fun showMoreActionSheet() {
+        val dialog = BottomSheetDialog(this)
+        val d = resources.displayMetrics.density
+        val pad = (16 * d).toInt()
+        val sheet = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, (12 * d).toInt(), pad, (24 * d).toInt())
+        }
+
+        fun addSheetItem(iconRes: Int, title: String, onClick: () -> Unit) {
+            val row = LinearLayout(this).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                val outValue = android.util.TypedValue()
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
+                setBackgroundResource(outValue.resourceId)
+                isClickable = true
+                isFocusable = true
+                setPadding((14 * d).toInt(), (14 * d).toInt(), (14 * d).toInt(), (14 * d).toInt())
+                setOnClickListener {
+                    dialog.dismiss()
+                    onClick()
+                }
+            }
+            val icon = android.widget.ImageView(this).apply {
+                setImageResource(iconRes)
+                setColorFilter(MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary))
+                layoutParams = LinearLayout.LayoutParams((24 * d).toInt(), (24 * d).toInt())
+            }
+            val label = TextView(this).apply {
+                text = title
+                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
+                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
+                setPadding((16 * d).toInt(), 0, 0, 0)
+            }
+            row.addView(icon)
+            row.addView(label)
+            sheet.addView(row)
+        }
+
+        addSheetItem(
+            R.drawable.ic_tab_clear_all,
+            getString(R.string.tabs_title, browserTabs.size)
+        ) {
+            showTabSwitcher()
+        }
+        addSheetItem(
+            R.drawable.ic_nav_settings,
+            getString(R.string.nav_settings)
+        ) {
+            awaitingExternalResult = true
+            settingsLauncher.launch(Intent(this, SettingsActivity::class.java))
+        }
+
+        dialog.setContentView(sheet)
+        dialog.show()
+    }
+
+    private fun showTabSwitcher() {
+        activeBrowserTab?.let { captureTabPreview(it) }
+        refreshTabSwitcherUi()
+        binding.tabSwitcherView.tabSwitcherRoot.visibility = View.VISIBLE
+        val activeIdx = browserTabs.indexOfFirst { it.id == activeBrowserTab?.id }.coerceAtLeast(0)
+        binding.tabSwitcherView.tabCarouselRecycler.scrollToPosition(activeIdx)
+    }
+
+    private fun hideTabSwitcher() {
+        binding.tabSwitcherView.tabSwitcherRoot.visibility = View.GONE
+    }
+
+    private fun refreshTabSwitcherUi() {
+        val ts = binding.tabSwitcherView
+        val activeId = activeBrowserTab?.id.orEmpty()
+        ts.tabSwitcherActiveLabel.text = getString(R.string.tabs_active_count, browserTabs.size)
+        ts.tabCountBadge.text = browserTabs.size.toString()
+        tabSwitcherAdapter.submit(browserTabs.toList(), activeId)
+        tabThumbAdapter.submit(browserTabs.toList(), activeId)
+    }
+
+    private fun openUrlInNewTab(uri: Uri, selectHomeTab: Boolean) {
+        activeBrowserTab?.let { captureTabPreview(it) }
+        val newTab = BrowserTab(
+            id = "tab_${System.currentTimeMillis()}_${browserTabs.size}",
+            url = uri.toString(),
+            title = uri.lastPathSegment?.takeIf { it.isNotBlank() } ?: getString(R.string.app_name)
+        )
+        browserTabs.add(newTab)
+        switchToBrowserTab(newTab)
+        if (selectHomeTab) {
+            switchTab(TabPage.HOME_WEB, updateNavSelection = true)
+        }
+        newTab.webView?.loadUrl(uri.toString())
+        persistBrowserTabs()
+    }
+
+    private fun switchToBrowserTab(target: BrowserTab) {
+        val current = activeBrowserTab
+        if (current != null && current.id == target.id) {
+            target.webView?.visibility = View.VISIBLE
+            target.webView?.onResume()
+            return
+        }
+        if (current != null) {
+            captureTabPreview(current)
+            current.webView?.onPause()
+            current.webView?.visibility = View.GONE
+        }
+        activeBrowserTab = target
+        var wv = target.webView
+        if (wv == null) {
+            wv = createWebViewForTab(target)
+            if (wv != null && target.url.isNotBlank()) {
+                target.pendingRestoreScrollY = target.scrollY
+                wv.loadUrl(target.url)
+            }
+        } else {
+            wv.visibility = View.VISIBLE
+            wv.onResume()
+            if (target.scrollY > 0) {
+                wv.scrollTo(0, target.scrollY)
+            }
+        }
+        if (currentTab != TabPage.HOME_WEB && currentTab != TabPage.PROFILE_WEB) {
+            switchTab(TabPage.HOME_WEB, updateNavSelection = true)
+        }
+        persistBrowserTabs()
+    }
+
+    private fun closeBrowserTab(tab: BrowserTab) {
+        if (browserTabs.size <= 1) {
+            val base = configStore.getConfig().baseUri()?.toString().orEmpty()
+            tab.url = base
+            tab.title = getString(R.string.app_name)
+            tab.scrollY = 0
+            tab.previewBitmap?.recycle()
+            tab.previewBitmap = null
+            if (base.isNotBlank()) tab.webView?.loadUrl(base)
+            persistBrowserTabs()
+            refreshTabSwitcherUi()
+            return
+        }
+        val idx = browserTabs.indexOfFirst { it.id == tab.id }
+        if (idx < 0) return
+        val wasActive = activeBrowserTab?.id == tab.id
+        tab.webView?.let { wv ->
+            (wv.parent as? ViewGroup)?.removeView(wv)
+            wv.stopLoading()
+            wv.setDownloadListener(null)
+            wv.webChromeClient = null
+            wv.destroy()
+        }
+        tab.webView = null
+        tab.previewBitmap?.recycle()
+        tab.previewBitmap = null
+        browserTabs.removeAt(idx)
+
+        if (wasActive) {
+            val next = browserTabs[idx.coerceAtMost(browserTabs.lastIndex)]
+            switchToBrowserTab(next)
+        }
+        persistBrowserTabs()
+        refreshTabSwitcherUi()
+    }
+
+    private fun closeAllAndOpenFreshTab() {
+        browserTabs.forEach { tab ->
+            tab.webView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.setDownloadListener(null)
+                wv.webChromeClient = null
+                wv.destroy()
+            }
+            tab.webView = null
+            tab.previewBitmap?.recycle()
+            tab.previewBitmap = null
+        }
+        browserTabs.clear()
+        val base = configStore.getConfig().baseUri()?.toString().orEmpty()
+        val fresh = BrowserTab(
+            id = "tab_${System.currentTimeMillis()}",
+            url = base,
+            title = getString(R.string.app_name)
+        )
+        browserTabs.add(fresh)
+        activeBrowserTab = fresh
+        val wv = createWebViewForTab(fresh)
+        wv?.visibility = View.VISIBLE
+        if (base.isNotBlank()) wv?.loadUrl(base)
+        persistBrowserTabs()
+        refreshTabSwitcherUi()
+        hideTabSwitcher()
+    }
+
+    private fun captureTabPreview(tab: BrowserTab) {
+        val wv = tab.webView ?: return
+        if (wv.width <= 0 || wv.height <= 0) return
+        try {
+            val targetW = 540
+            val scale = targetW.toFloat() / wv.width.toFloat()
+            val targetH = (wv.height * scale).toInt().coerceIn(200, 1100)
+            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            canvas.scale(scale, scale)
+            canvas.translate(-wv.scrollX.toFloat(), -wv.scrollY.toFloat())
+            wv.draw(canvas)
+            tab.previewBitmap?.recycle()
+            tab.previewBitmap = bmp
+        } catch (_: Throwable) {
+            // Ignore capture failures on low-memory devices.
+        }
+    }
+
+    private fun pruneBackgroundWebViews() {
+        val live = browserTabs.filter { it.webView != null && it.id != activeBrowserTab?.id }
+        if (live.size < MAX_LIVE_WEBVIEWS) return
+        val excess = live.size - (MAX_LIVE_WEBVIEWS - 1)
+        live.take(excess).forEach { tab ->
+            captureTabPreview(tab)
+            tab.webView?.let { wv ->
+                (wv.parent as? ViewGroup)?.removeView(wv)
+                wv.stopLoading()
+                wv.setDownloadListener(null)
+                wv.webChromeClient = null
+                wv.destroy()
+            }
+            tab.webView = null
+        }
+    }
+
+    private fun restoreBrowserTabsFromPrefs(defaultUrl: String) {
+        browserTabs.clear()
+        val raw = configStore.browserTabsJson
+        if (raw.isNotBlank()) {
+            try {
+                val arr = JSONArray(raw)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", "").trim()
+                    val url = obj.optString("url", "").trim()
+                    val title = obj.optString("title", "").trim()
+                    val scrollY = obj.optInt("scrollY", 0).coerceAtLeast(0)
+                    if (id.isNotEmpty() && url.isNotEmpty() && UrlRouter.isSafeWebUri(Uri.parse(url))) {
+                        browserTabs.add(BrowserTab(id = id, url = url, title = title, scrollY = scrollY))
+                    }
+                }
+            } catch (_: Exception) {
+                browserTabs.clear()
+            }
+        }
+        if (browserTabs.isEmpty()) {
+            val fallbackUrl = parseSafeUrl(configStore.lastHomeUrl)?.toString() ?: defaultUrl
+            browserTabs.add(
+                BrowserTab(
+                    id = "tab_default",
+                    url = fallbackUrl,
+                    title = getString(R.string.app_name),
+                    scrollY = configStore.lastHomeScrollY
+                )
+            )
+        }
+        val savedActiveId = configStore.activeBrowserTabId
+        activeBrowserTab = browserTabs.firstOrNull { it.id == savedActiveId } ?: browserTabs.first()
+    }
+
+    private fun persistBrowserTabs() {
+        val arr = JSONArray()
+        browserTabs.forEach { tab ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", tab.id)
+                    put("url", tab.url)
+                    put("title", tab.title)
+                    put("scrollY", tab.scrollY)
+                }
+            )
+        }
+        configStore.browserTabsJson = arr.toString()
+        configStore.activeBrowserTabId = activeBrowserTab?.id.orEmpty()
+    }
+
     companion object {
         private const val LIVE_POLL_INTERVAL_MS = 15_000L
         private const val BACKGROUND_TAB_POLL_MS = 45_000L
         private const val UNAUTH_LIVE_POLL_INTERVAL_MS = 25_000L
         private const val UNAUTH_BACKGROUND_POLL_INTERVAL_MS = 45_000L
+        private const val MAX_LIVE_WEBVIEWS = 6
     }
 }

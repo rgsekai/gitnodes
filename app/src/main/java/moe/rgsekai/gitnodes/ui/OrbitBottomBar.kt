@@ -37,7 +37,7 @@ class OrbitBottomBar @JvmOverloads constructor(
         TabSpec(R.id.nav_quick, R.drawable.ic_nav_quick, R.string.nav_quick),
         TabSpec(R.id.nav_center, R.drawable.ic_nav_inbox, R.string.nav_center),
         TabSpec(R.id.nav_profile, R.drawable.ic_nav_profile, R.string.nav_profile),
-        TabSpec(R.id.nav_settings, R.drawable.ic_nav_settings, R.string.nav_settings)
+        TabSpec(R.id.nav_settings, R.drawable.ic_nav_more_shapes, R.string.nav_more)
     )
 
     var selectedTabId: Int = R.id.nav_home

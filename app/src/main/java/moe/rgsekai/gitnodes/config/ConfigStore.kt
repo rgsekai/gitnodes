@@ -300,6 +300,14 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getString(PREF_LAST_SELECTED_TAB, "").orEmpty()
         set(value) = settingsPrefs.edit().putString(PREF_LAST_SELECTED_TAB, value).apply()
 
+    var browserTabsJson: String
+        get() = settingsPrefs.getString(PREF_BROWSER_TABS_JSON, "").orEmpty()
+        set(value) = settingsPrefs.edit().putString(PREF_BROWSER_TABS_JSON, value).apply()
+
+    var activeBrowserTabId: String
+        get() = settingsPrefs.getString(PREF_ACTIVE_BROWSER_TAB_ID, "").orEmpty()
+        set(value) = settingsPrefs.edit().putString(PREF_ACTIVE_BROWSER_TAB_ID, value).apply()
+
     var isNotificationsMasterEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
         set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_MASTER, value).apply()
@@ -375,6 +383,8 @@ class ConfigStore(context: Context) {
         private const val PREF_LAST_HOME_SCROLL_Y = "last_home_scroll_y"
         private const val PREF_LAST_PROFILE_SCROLL_Y = "last_profile_scroll_y"
         private const val PREF_LAST_SELECTED_TAB = "last_selected_tab"
+        private const val PREF_BROWSER_TABS_JSON = "browser_tabs_json"
+        private const val PREF_ACTIVE_BROWSER_TAB_ID = "active_browser_tab_id"
 
         const val NAV_STYLE_FLOATING_PILL = 0
         const val NAV_STYLE_EXPANDING_PILL = 1
