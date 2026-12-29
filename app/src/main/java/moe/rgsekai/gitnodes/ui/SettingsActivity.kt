@@ -8,6 +8,7 @@ import android.webkit.WebStorage
 import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.ViewCompat
@@ -25,6 +26,15 @@ class SettingsActivity : AppCompatActivity() {
 
     private lateinit var binding: ActivitySettingsBinding
     private lateinit var configStore: ConfigStore
+
+    private val navbarStyleLauncher = registerForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        if (result.resultCode == RESULT_OK) {
+            updateNavbarStyleButtonLabel()
+            setResult(RESULT_OK)
+        }
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         enableEdgeToEdge()
@@ -95,7 +105,7 @@ class SettingsActivity : AppCompatActivity() {
         }
 
         binding.navbarStyleButton.setOnClickListener {
-            showNavbarStylePicker()
+            navbarStyleLauncher.launch(Intent(this, NavBarStyleActivity::class.java))
         }
 
         binding.editEndpointsButton.setOnClickListener {
@@ -206,25 +216,5 @@ class SettingsActivity : AppCompatActivity() {
             else -> R.string.settings_navbar_floating_pill
         }
         binding.navbarStyleButton.text = getString(labelRes)
-    }
-
-    private fun showNavbarStylePicker() {
-        val labels = arrayOf(
-            "${getString(R.string.settings_navbar_floating_pill)} — ${getString(R.string.settings_navbar_floating_pill_desc)}",
-            "${getString(R.string.settings_navbar_expanding_pill)} — ${getString(R.string.settings_navbar_expanding_pill_desc)}",
-            "${getString(R.string.settings_navbar_docked_bar)} — ${getString(R.string.settings_navbar_docked_bar_desc)}",
-            "${getString(R.string.settings_navbar_minimal_glow)} — ${getString(R.string.settings_navbar_minimal_glow_desc)}",
-            "${getString(R.string.settings_navbar_translucent_fade)} — ${getString(R.string.settings_navbar_translucent_fade_desc)}"
-        )
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.settings_navbar_style)
-            .setSingleChoiceItems(labels, configStore.navbarStyle) { dialog, which ->
-                configStore.navbarStyle = which
-                updateNavbarStyleButtonLabel()
-                setResult(RESULT_OK)
-                dialog.dismiss()
-            }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
     }
 }
