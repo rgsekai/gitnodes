@@ -199,7 +199,36 @@ class NotificationRepository(
 
                     val stateKey = "$slug:$id"
                     val previousState = knownWorkflowStates.put(stateKey, "$rawStatus:$conclusion")
-                    if (previousState != null &&
+                    if (mappedStatus == NotificationStatus.IN_PROGRESS || mappedStatus == NotificationStatus.QUEUED) {
+                        val stepProgress = if (mappedStatus == NotificationStatus.IN_PROGRESS) {
+                            fetchWorkflowStepProgress(config, slug, id, token)
+                        } else {
+                            null
+                        }
+                        val bodyText = when {
+                            stepProgress != null -> context.getString(
+                                R.string.notif_workflow_running_steps,
+                                stepProgress.currentStepName,
+                                stepProgress.completedSteps,
+                                stepProgress.totalSteps
+                            )
+                            mappedStatus == NotificationStatus.QUEUED -> context.getString(
+                                R.string.notif_workflow_queued,
+                                branch.ifBlank { slug }
+                            )
+                            else -> branch.ifBlank { slug }
+                        }
+                        postLocalNotification(
+                            id = stateKey.hashCode(),
+                            title = "$slug • $name",
+                            body = bodyText,
+                            targetUri = targetUri,
+                            ongoing = true,
+                            progressMax = stepProgress?.totalSteps ?: 0,
+                            progressCurrent = stepProgress?.completedSteps ?: 0,
+                            indeterminate = stepProgress == null || stepProgress.totalSteps == 0
+                        )
+                    } else if (previousState != null &&
                         (previousState.startsWith("in_progress") || previousState.startsWith("queued")) &&
                         rawStatus == "completed"
                     ) {
@@ -211,7 +240,8 @@ class NotificationRepository(
                             } else {
                                 context.getString(R.string.notif_workflow_finished, conclusion.ifBlank { rawStatus }, branch)
                             },
-                            targetUri = targetUri
+                            targetUri = targetUri,
+                            ongoing = false
                         )
                     }
 
@@ -428,11 +458,60 @@ class NotificationRepository(
         }
     }
 
+    private data class StepProgress(
+        val completedSteps: Int,
+        val totalSteps: Int,
+        val currentStepName: String
+    )
+
+    private fun fetchWorkflowStepProgress(
+        config: AppConfig,
+        slug: String,
+        runId: String,
+        token: String
+    ): StepProgress? {
+        val jobsUri = config.buildWorkflowJobsApiUri(slug, runId) ?: return null
+        val body = httpGet(jobsUri, token) ?: return null
+        return try {
+            val root = JSONObject(body)
+            val jobs = root.optJSONArray("jobs") ?: return null
+            var totalSteps = 0
+            var completedSteps = 0
+            var activeStepName = ""
+            for (i in 0 until jobs.length()) {
+                val job = jobs.optJSONObject(i) ?: continue
+                val steps = job.optJSONArray("steps") ?: continue
+                for (j in 0 until steps.length()) {
+                    val step = steps.optJSONObject(j) ?: continue
+                    totalSteps++
+                    val status = step.optString("status", "")
+                    if (status == "completed") {
+                        completedSteps++
+                    } else if (status == "in_progress" && activeStepName.isEmpty()) {
+                        activeStepName = step.optString("name", "")
+                    }
+                }
+            }
+            if (totalSteps <= 0) return null
+            StepProgress(
+                completedSteps = completedSteps,
+                totalSteps = totalSteps,
+                currentStepName = activeStepName.ifBlank { "Running" }
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private fun postLocalNotification(
         id: Int,
         title: String,
         body: String,
-        targetUri: Uri?
+        targetUri: Uri?,
+        ongoing: Boolean = false,
+        progressMax: Int = 0,
+        progressCurrent: Int = 0,
+        indeterminate: Boolean = false
     ) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             val granted = ContextCompat.checkSelfPermission(
@@ -452,18 +531,25 @@ class NotificationRepository(
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
-        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+        val builder = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_nav_notifications)
             .setContentTitle(title)
             .setContentText(body)
-            .setAutoCancel(true)
+            .setOngoing(ongoing)
+            .setOnlyAlertOnce(ongoing)
+            .setAutoCancel(!ongoing)
             .setContentIntent(pendingIntent)
-            .build()
 
-        NotificationManagerCompat.from(context).notify(id, notification)
+        if (ongoing) {
+            builder.setProgress(progressMax, progressCurrent, indeterminate)
+        } else {
+            builder.setProgress(0, 0, false)
+        }
+
+        NotificationManagerCompat.from(context).notify(id, builder.build())
     }
 
     companion object {
-        private const val CHANNEL_ID = "gitnodes_live_events"
+        const val CHANNEL_ID = "gitnodes_live_events"
     }
 }

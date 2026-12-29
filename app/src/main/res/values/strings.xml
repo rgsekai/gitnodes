@@ -91,6 +91,10 @@
     <string name="notif_channel_desc">Live workflow completions and repository notifications</string>
     <string name="notif_workflow_succeeded">Workflow succeeded on %1$s</string>
     <string name="notif_workflow_finished">Workflow %1$s on %2$s</string>
+    <string name="notif_workflow_running_steps">%1$s (%2$d/%3$d steps)</string>
+    <string name="notif_workflow_queued">Queued on %1$s…</string>
+    <string name="notif_monitor_service_title">Monitoring Live Workflows</string>
+    <string name="notif_monitor_service_body">Tracking active workflow progress…</string>
     <string name="save">Save</string>
 
     <!-- Dynamic shortcuts -->

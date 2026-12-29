@@ -49,6 +49,7 @@ import moe.rgsekai.gitnodes.notifications.NotificationAdapter
 import moe.rgsekai.gitnodes.notifications.NotificationCategory
 import moe.rgsekai.gitnodes.notifications.NotificationItem
 import moe.rgsekai.gitnodes.notifications.NotificationRepository
+import moe.rgsekai.gitnodes.notifications.WorkflowMonitorService
 import moe.rgsekai.gitnodes.security.BiometricGate
 import moe.rgsekai.gitnodes.updates.UpdateChecker
 import moe.rgsekai.gitnodes.webview.GitNodesChromeClient
@@ -748,6 +749,13 @@ class MainActivity : AppCompatActivity() {
             nc.notifSwipeRefresh.isRefreshing = false
             cachedNotifications = result.items
             applyNotificationFilter(apiConfigured = result.apiConfigured)
+            if (result.hasActiveWorkflows &&
+                configStore.isNotificationsMasterEnabled &&
+                configStore.isLiveWorkflowsEnabled &&
+                configStore.isLivePollingEnabled
+            ) {
+                WorkflowMonitorService.start(this)
+            }
         }
     }
 
@@ -1041,6 +1049,6 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val LIVE_POLL_INTERVAL_MS = 20_000L
+        private const val LIVE_POLL_INTERVAL_MS = 10_000L
     }
 }

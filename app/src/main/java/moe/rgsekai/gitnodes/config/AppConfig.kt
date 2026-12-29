@@ -248,6 +248,22 @@ data class AppConfig(
             .build()
     }
 
+    fun buildWorkflowJobsApiUri(slug: String, runId: String): Uri? {
+        if (apiHost.isBlank() || runId.isBlank()) return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("repos")
+            .appendPath(owner)
+            .appendPath(repo)
+            .appendPath("actions")
+            .appendPath("runs")
+            .appendPath(runId)
+            .appendPath("jobs")
+            .build()
+    }
+
     fun buildRepoEventsApiUri(slug: String): Uri? {
         if (apiHost.isBlank()) return null
         val (owner, repo) = parseRepoSlug(slug) ?: return null
