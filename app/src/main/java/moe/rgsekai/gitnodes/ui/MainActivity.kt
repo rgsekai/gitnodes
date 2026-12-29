@@ -52,6 +52,7 @@ import moe.rgsekai.gitnodes.downloads.DownloadHandler
 import moe.rgsekai.gitnodes.downloads.DownloadPhase
 import moe.rgsekai.gitnodes.downloads.DownloadUiState
 import moe.rgsekai.gitnodes.notifications.FavoritesAdapter
+import moe.rgsekai.gitnodes.notifications.BackgroundNotificationWorker
 import moe.rgsekai.gitnodes.notifications.NotificationAdapter
 import moe.rgsekai.gitnodes.notifications.NotificationCategory
 import moe.rgsekai.gitnodes.notifications.NotificationItem
@@ -745,6 +746,10 @@ class MainActivity : AppCompatActivity() {
                 if (enteredToken.isNotEmpty()) {
                     configStore.apiToken = enteredToken
                 }
+                BackgroundNotificationWorker.syncSchedule(
+                    this,
+                    configStore.isNotificationsMasterEnabled
+                )
                 refreshNotificationCenter(showSpinner = true)
                 startLivePollingIfEnabled()
             }
@@ -754,6 +759,10 @@ class MainActivity : AppCompatActivity() {
             builder.setNeutralButton(R.string.notif_clear_token) { _, _ ->
                 configStore.clearApiToken()
                 Toast.makeText(this, R.string.notif_token_cleared, Toast.LENGTH_SHORT).show()
+                BackgroundNotificationWorker.syncSchedule(
+                    this,
+                    configStore.isNotificationsMasterEnabled
+                )
                 refreshNotificationCenter(showSpinner = true)
             }
         }

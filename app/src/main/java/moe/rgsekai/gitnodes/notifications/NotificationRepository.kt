@@ -41,6 +41,7 @@ class NotificationRepository(
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val knownWorkflowStates = ConcurrentHashMap<String, String>()
+    private val seenPrefs = context.getSharedPreferences(PREFS_SEEN, Context.MODE_PRIVATE)
     @Volatile private var cachedRepoScopeKey: String = ""
     @Volatile private var cachedRepoList: List<String> = emptyList()
     @Volatile private var cachedRepoFetchedAtMs: Long = 0L
@@ -76,123 +77,158 @@ class NotificationRepository(
         workflowsOnly: Boolean = false,
         callback: (NotificationFeedResult) -> Unit
     ) {
+        executor.execute {
+            val result = fetchAllSync(workflowsOnly)
+            mainHandler.post { callback(result) }
+        }
+    }
+
+    fun fetchAllSync(workflowsOnly: Boolean = false): NotificationFeedResult {
         if (!configStore.isNotificationsMasterEnabled) {
-            mainHandler.post {
-                callback(
-                    NotificationFeedResult(
-                        items = emptyList(),
-                        hasActiveWorkflows = false,
-                        apiConfigured = true
-                    )
-                )
-            }
-            return
+            return NotificationFeedResult(
+                items = emptyList(),
+                hasActiveWorkflows = false,
+                apiConfigured = true
+            )
         }
 
         val config = configStore.getConfig()
         if (config.apiHost.isBlank()) {
-            mainHandler.post {
-                callback(
-                    NotificationFeedResult(
-                        items = emptyList(),
-                        hasActiveWorkflows = false,
-                        apiConfigured = false
-                    )
-                )
-            }
-            return
+            return NotificationFeedResult(
+                items = emptyList(),
+                hasActiveWorkflows = false,
+                apiConfigured = false
+            )
         }
 
-        executor.execute {
-            val collected = mutableListOf<NotificationItem>()
-            var hasActive = false
-            var rateLimited = false
-            val token = configStore.apiToken
-            val watched = configStore.watchedRepos.distinct()
-            val username = configStore.profileUsername
-            val scopeKey = "${token.hashCode()}|$username"
-            val now = System.currentTimeMillis()
-            val repos = when {
-                watched.isNotEmpty() -> watched.take(5)
-                scopeKey == cachedRepoScopeKey &&
-                    cachedRepoList.isNotEmpty() &&
-                    (now - cachedRepoFetchedAtMs) < REPOS_CACHE_TTL_MS -> cachedRepoList
-                token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token) {
-                    rateLimited = true
-                }.take(4).also {
-                    if (it.isNotEmpty()) {
-                        cachedRepoScopeKey = scopeKey
-                        cachedRepoList = it
-                        cachedRepoFetchedAtMs = now
-                    }
-                }
-                username.isNotBlank() -> fetchPublicUserReposSync(config, username) {
-                    rateLimited = true
-                }.take(4).also {
-                    if (it.isNotEmpty()) {
-                        cachedRepoScopeKey = scopeKey
-                        cachedRepoList = it
-                        cachedRepoFetchedAtMs = now
-                    }
-                }
-                else -> emptyList()
-            }
-
-            if (configStore.isLiveWorkflowsEnabled) {
-                val workflowRepoLimit = if (token.isBlank() && workflowsOnly) 2 else repos.size
-                for (slug in repos.take(workflowRepoLimit)) {
-                    val runs = fetchWorkflowRuns(config, slug, token) { rateLimited = true }
-                    for (item in runs) {
-                        if (item.status == NotificationStatus.IN_PROGRESS || item.status == NotificationStatus.QUEUED) {
-                            hasActive = true
-                        }
-                        collected.add(item)
-                    }
+        val collected = mutableListOf<NotificationItem>()
+        var hasActive = false
+        var rateLimited = false
+        val token = configStore.apiToken
+        val watched = configStore.watchedRepos.distinct()
+        val username = configStore.profileUsername
+        val scopeKey = "${token.hashCode()}|$username"
+        val now = System.currentTimeMillis()
+        val repos = when {
+            watched.isNotEmpty() -> watched.take(5)
+            scopeKey == cachedRepoScopeKey &&
+                cachedRepoList.isNotEmpty() &&
+                (now - cachedRepoFetchedAtMs) < REPOS_CACHE_TTL_MS -> cachedRepoList
+            token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token) {
+                rateLimited = true
+            }.take(4).also {
+                if (it.isNotEmpty()) {
+                    cachedRepoScopeKey = scopeKey
+                    cachedRepoList = it
+                    cachedRepoFetchedAtMs = now
                 }
             }
-
-            if (!workflowsOnly) {
-                val detailRepoLimit = if (token.isBlank()) 2 else 3
-                if (token.isNotBlank() &&
-                    (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled)
-                ) {
-                    collected.addAll(fetchInboxNotifications(config, token))
-                }
-
-                if (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled) {
-                    for (slug in repos.take(detailRepoLimit)) {
-                        collected.addAll(fetchRepoEvents(config, slug, token))
-                    }
-                }
-
-                if (configStore.isOtherNotificationsEnabled) {
-                    for (slug in repos.take(detailRepoLimit)) {
-                        collected.addAll(fetchRepoCommits(config, slug, token))
-                    }
-                }
-
-                if (configStore.isReleaseAlertsEnabled) {
-                    for (slug in repos.take(detailRepoLimit)) {
-                        fetchLatestRelease(config, slug, token)?.let { collected.add(it) }
-                    }
+            username.isNotBlank() -> fetchPublicUserReposSync(config, username) {
+                rateLimited = true
+            }.take(4).also {
+                if (it.isNotEmpty()) {
+                    cachedRepoScopeKey = scopeKey
+                    cachedRepoList = it
+                    cachedRepoFetchedAtMs = now
                 }
             }
+            else -> emptyList()
+        }
 
-            val sorted = collected
-                .distinctBy { it.id }
-                .sortedByDescending { it.timestamp }
-
-            mainHandler.post {
-                callback(
-                    NotificationFeedResult(
-                        items = sorted,
-                        hasActiveWorkflows = hasActive,
-                        apiConfigured = true,
-                        rateLimited = rateLimited && sorted.isEmpty()
-                    )
-                )
+        if (configStore.isLiveWorkflowsEnabled) {
+            val workflowRepoLimit = if (token.isBlank() && workflowsOnly) 2 else repos.size
+            for (slug in repos.take(workflowRepoLimit)) {
+                val runs = fetchWorkflowRuns(config, slug, token) { rateLimited = true }
+                for (item in runs) {
+                    if (item.status == NotificationStatus.IN_PROGRESS || item.status == NotificationStatus.QUEUED) {
+                        hasActive = true
+                    }
+                    collected.add(item)
+                }
             }
         }
+
+        if (!workflowsOnly) {
+            val detailRepoLimit = if (token.isBlank()) 2 else 3
+            if (token.isNotBlank() &&
+                (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled)
+            ) {
+                collected.addAll(fetchInboxNotifications(config, token))
+            }
+
+            if (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled) {
+                for (slug in repos.take(detailRepoLimit)) {
+                    collected.addAll(fetchRepoEvents(config, slug, token))
+                }
+            }
+
+            if (configStore.isOtherNotificationsEnabled) {
+                for (slug in repos.take(detailRepoLimit)) {
+                    collected.addAll(fetchRepoCommits(config, slug, token))
+                }
+            }
+
+            if (configStore.isReleaseAlertsEnabled) {
+                for (slug in repos.take(detailRepoLimit)) {
+                    fetchLatestRelease(config, slug, token)?.let { collected.add(it) }
+                }
+            }
+        }
+
+        val sorted = collected
+            .distinctBy { it.id }
+            .sortedByDescending { it.timestamp }
+
+        notifyNewItemsIfInitialized(sorted)
+
+        return NotificationFeedResult(
+            items = sorted,
+            hasActiveWorkflows = hasActive,
+            apiConfigured = true,
+            rateLimited = rateLimited && sorted.isEmpty()
+        )
+    }
+
+    private fun notifyNewItemsIfInitialized(items: List<NotificationItem>) {
+        if (items.isEmpty()) return
+        val initialized = seenPrefs.getBoolean(KEY_SEEN_INITIALIZED, false)
+        val existingSet = seenPrefs.getStringSet(KEY_SEEN_IDS, emptySet()).orEmpty()
+
+        if (initialized) {
+            var posted = 0
+            for (item in items) {
+                if (posted >= 3) break
+                if (item.id in existingSet) continue
+                if (item.status == NotificationStatus.IN_PROGRESS || item.status == NotificationStatus.QUEUED) {
+                    continue
+                }
+                val categoryAllowed = when (item.category) {
+                    NotificationCategory.WORKFLOW -> configStore.isLiveWorkflowsEnabled
+                    NotificationCategory.ISSUE -> configStore.isIssuesNotifEnabled
+                    NotificationCategory.PULL_REQUEST -> configStore.isPrNotifEnabled
+                    NotificationCategory.RELEASE -> configStore.isReleaseAlertsEnabled
+                    NotificationCategory.COMMIT,
+                    NotificationCategory.INBOX,
+                    NotificationCategory.EVENT -> configStore.isOtherNotificationsEnabled
+                }
+                if (!categoryAllowed) continue
+
+                postLocalNotification(
+                    id = item.id.hashCode(),
+                    title = item.title,
+                    body = item.subtitle,
+                    targetUri = item.targetUri,
+                    ongoing = false
+                )
+                posted++
+            }
+        }
+
+        val merged = (items.map { it.id } + existingSet).distinct().take(80).toSet()
+        seenPrefs.edit()
+            .putBoolean(KEY_SEEN_INITIALIZED, true)
+            .putStringSet(KEY_SEEN_IDS, merged)
+            .apply()
     }
 
     private fun fetchAuthenticatedUserReposSync(
@@ -715,5 +751,8 @@ class NotificationRepository(
     companion object {
         const val CHANNEL_ID = "gitnodes_live_events"
         private const val REPOS_CACHE_TTL_MS = 300_000L
+        private const val PREFS_SEEN = "gitnodes_notif_seen"
+        private const val KEY_SEEN_INITIALIZED = "seen_initialized"
+        private const val KEY_SEEN_IDS = "seen_ids"
     }
 }
