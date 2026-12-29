@@ -45,7 +45,8 @@ class GitNodesWebClient(
             webView = view,
             config = configStore.getConfig(),
             hideBanners = configStore.isHideBannersEnabled,
-            oledDark = configStore.isOledDarkEnabled
+            oledDark = configStore.isOledDarkEnabled,
+            isDesktopMode = configStore.isDesktopMode
         )
         onPageFinished(url)
     }

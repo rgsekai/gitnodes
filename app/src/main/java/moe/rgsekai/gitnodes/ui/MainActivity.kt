@@ -452,8 +452,15 @@ class MainActivity : AppCompatActivity() {
                     isHorizontalDrag = false
                     binding.swipeRefresh.isEnabled = true
                 }
+                MotionEvent.ACTION_POINTER_DOWN -> {
+                    isHorizontalDrag = true
+                    binding.swipeRefresh.isEnabled = false
+                }
                 MotionEvent.ACTION_MOVE -> {
-                    if (!isHorizontalDrag) {
+                    if (event.pointerCount > 1) {
+                        isHorizontalDrag = true
+                        binding.swipeRefresh.isEnabled = false
+                    } else if (!isHorizontalDrag) {
                         val dx = abs(event.x - startX)
                         val dy = abs(event.y - startY)
                         if (dx > touchSlop && dx > dy) {

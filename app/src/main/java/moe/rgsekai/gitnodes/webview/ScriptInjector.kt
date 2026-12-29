@@ -13,8 +13,12 @@ object ScriptInjector {
         webView: WebView,
         config: AppConfig,
         hideBanners: Boolean,
-        oledDark: Boolean
+        oledDark: Boolean,
+        isDesktopMode: Boolean
     ) {
+        if (isDesktopMode) {
+            injectDesktopViewport(webView)
+        }
         if (hideBanners && config.bannerSelectors.isNotEmpty()) {
             injectHideBanners(context, webView, config.bannerSelectors)
         }
@@ -23,6 +27,24 @@ object ScriptInjector {
         if (oledDark && isDark) {
             injectOledDarkCss(context, webView)
         }
+    }
+
+    fun injectDesktopViewport(webView: WebView) {
+        val js = """
+            (function() {
+                var meta = document.querySelector('meta[name="viewport"]');
+                if (!meta) {
+                    meta = document.createElement('meta');
+                    meta.name = 'viewport';
+                    var target = document.head || document.documentElement;
+                    if (target) target.appendChild(meta);
+                }
+                if (meta) {
+                    meta.setAttribute('content', 'width=1280, initial-scale=0.35, minimum-scale=0.2, maximum-scale=5.0, user-scalable=yes');
+                }
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     private fun injectHideBanners(

@@ -74,12 +74,20 @@ object WebViewConfigurator {
             .replace("; wv;", ";")
             .replace(" wv ", " ")
 
-        settings.userAgentString = if (isDesktopMode) {
-            cleanUa
-                .replace(Regex("Android [^;)]+"), "X11; Linux x86_64")
-                .replace("Mobile ", "")
+        if (isDesktopMode) {
+            val chromeToken = Regex("Chrome/[0-9.]+").find(cleanUa)?.value ?: "Chrome/131.0.0.0"
+            settings.userAgentString =
+                "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) $chromeToken Safari/537.36"
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
+            settings.setSupportZoom(true)
+            settings.builtInZoomControls = true
+            settings.displayZoomControls = false
+            settings.textZoom = 100
         } else {
-            cleanUa
+            settings.userAgentString = cleanUa
+            settings.useWideViewPort = true
+            settings.loadWithOverviewMode = true
         }
     }
 
