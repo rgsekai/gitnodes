@@ -73,6 +73,39 @@ class NotificationRepository(
         }
     }
 
+    fun markInboxThreadAsRead(itemId: String, callback: (Boolean) -> Unit) {
+        if (!itemId.startsWith("inbox_")) {
+            mainHandler.post { callback(false) }
+            return
+        }
+        val threadId = itemId.removePrefix("inbox_").trim()
+        val token = configStore.apiToken
+        val uri = configStore.getConfig().buildMarkThreadReadApiUri(threadId)
+        if (threadId.isEmpty() || token.isBlank() || uri == null) {
+            mainHandler.post { callback(false) }
+            return
+        }
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            val ok = try {
+                connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "PATCH"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "GitNodes/${BuildConfig.VERSION_NAME}")
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                connection.responseCode in 200..299
+            } catch (_: Exception) {
+                false
+            } finally {
+                connection?.disconnect()
+            }
+            mainHandler.post { callback(ok) }
+        }
+    }
+
     fun fetchAll(
         workflowsOnly: Boolean = false,
         callback: (NotificationFeedResult) -> Unit
@@ -116,7 +149,7 @@ class NotificationRepository(
                 (now - cachedRepoFetchedAtMs) < REPOS_CACHE_TTL_MS -> cachedRepoList
             token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token) {
                 rateLimited = true
-            }.take(4).also {
+            }.take(15).also {
                 if (it.isNotEmpty()) {
                     cachedRepoScopeKey = scopeKey
                     cachedRepoList = it
@@ -149,7 +182,7 @@ class NotificationRepository(
         }
 
         if (!workflowsOnly) {
-            val detailRepoLimit = if (token.isBlank()) 2 else 3
+            val detailRepoLimit = if (token.isBlank()) 2 else 6
             if (token.isNotBlank() &&
                 (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled)
             ) {
@@ -180,6 +213,15 @@ class NotificationRepository(
             .sortedByDescending { it.timestamp }
 
         notifyNewItemsIfInitialized(sorted)
+
+        val latestWorkflow = sorted.firstOrNull { it.category == NotificationCategory.WORKFLOW }
+        if (latestWorkflow != null) {
+            moe.rgsekai.gitnodes.widget.CiStatusWidgetProvider.saveSummary(
+                context,
+                latestWorkflow.title,
+                latestWorkflow.subtitle
+            )
+        }
 
         return NotificationFeedResult(
             items = sorted,

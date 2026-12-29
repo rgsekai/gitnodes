@@ -379,5 +379,38 @@ data class AppConfig(
         }
     }
 
+    fun buildDeviceCodeUri(): Uri? {
+        if (!isConfigured()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(baseHost)
+            .appendPath("login")
+            .appendPath("device")
+            .appendPath("code")
+            .build()
+    }
+
+    fun buildDeviceAccessTokenUri(): Uri? {
+        if (!isConfigured()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(baseHost)
+            .appendPath("login")
+            .appendPath("oauth")
+            .appendPath("access_token")
+            .build()
+    }
+
+    fun buildMarkThreadReadApiUri(threadId: String): Uri? {
+        if (apiHost.isBlank() || threadId.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("notifications")
+            .appendPath("threads")
+            .appendPath(threadId.trim())
+            .build()
+    }
+
     fun canCheckUpdates(): Boolean = apiHost.isNotBlank() && parseRepoSlug() != null
 }

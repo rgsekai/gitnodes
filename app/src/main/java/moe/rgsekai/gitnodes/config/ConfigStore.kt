@@ -308,6 +308,10 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getString(PREF_ACTIVE_BROWSER_TAB_ID, "").orEmpty()
         set(value) = settingsPrefs.edit().putString(PREF_ACTIVE_BROWSER_TAB_ID, value).apply()
 
+    var oauthClientId: String
+        get() = settingsPrefs.getString(PREF_OAUTH_CLIENT_ID, "").orEmpty()
+        set(value) = settingsPrefs.edit().putString(PREF_OAUTH_CLIENT_ID, value.trim()).apply()
+
     var isNotificationsMasterEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
         set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_MASTER, value).apply()
@@ -385,6 +389,7 @@ class ConfigStore(context: Context) {
         private const val PREF_LAST_SELECTED_TAB = "last_selected_tab"
         private const val PREF_BROWSER_TABS_JSON = "browser_tabs_json"
         private const val PREF_ACTIVE_BROWSER_TAB_ID = "active_browser_tab_id"
+        private const val PREF_OAUTH_CLIENT_ID = "oauth_client_id"
 
         const val NAV_STYLE_FLOATING_PILL = 0
         const val NAV_STYLE_EXPANDING_PILL = 1

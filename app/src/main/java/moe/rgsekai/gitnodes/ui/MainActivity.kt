@@ -82,7 +82,7 @@ import kotlin.math.abs
 class MainActivity : AppCompatActivity() {
 
     private enum class TabPage { HOME_WEB, QUICK, CENTER, PROFILE_WEB }
-    private enum class NotifFilter { ALL, WORKFLOWS, ISSUES_PRS, RELEASES, OTHER }
+    private enum class NotifFilter { ALL, NEEDS_YOU, WORKFLOWS, ISSUES_PRS, RELEASES, OTHER }
 
     private lateinit var binding: ActivityMainBinding
     private lateinit var configStore: ConfigStore
@@ -137,6 +137,15 @@ class MainActivity : AppCompatActivity() {
 
             val uris = WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
             callback.onReceiveValue(uris)
+        }
+
+    private val notifSettingsLauncher =
+        registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+            awaitingExternalResult = false
+            if (result.resultCode == RESULT_OK) {
+                refreshNotificationCenter(showSpinner = true)
+                startLivePollingIfEnabled()
+            }
         }
 
     private val settingsLauncher =
@@ -724,6 +733,33 @@ class MainActivity : AppCompatActivity() {
         }
         nc.notificationsRecycler.layoutManager = LinearLayoutManager(this)
         nc.notificationsRecycler.adapter = notificationAdapter
+        androidx.recyclerview.widget.ItemTouchHelper(
+            object : androidx.recyclerview.widget.ItemTouchHelper.SimpleCallback(
+                0,
+                androidx.recyclerview.widget.ItemTouchHelper.LEFT or androidx.recyclerview.widget.ItemTouchHelper.RIGHT
+            ) {
+                override fun onMove(
+                    rv: RecyclerView,
+                    vh: RecyclerView.ViewHolder,
+                    target: RecyclerView.ViewHolder
+                ): Boolean = false
+
+                override fun onSwiped(vh: RecyclerView.ViewHolder, direction: Int) {
+                    val pos = vh.bindingAdapterPosition
+                    val swiped = notificationAdapter.currentList.getOrNull(pos) ?: return
+                    cachedNotifications = cachedNotifications.filterNot { it.id == swiped.id }
+                    applyNotificationFilter()
+                    updateCenterTabBadge(cachedNotifications)
+                    if (swiped.id.startsWith("inbox_")) {
+                        notificationRepository.markInboxThreadAsRead(swiped.id) { ok ->
+                            if (ok) {
+                                Toast.makeText(this@MainActivity, R.string.notif_marked_read, Toast.LENGTH_SHORT).show()
+                            }
+                        }
+                    }
+                }
+            }
+        ).attachToRecyclerView(nc.notificationsRecycler)
         nc.notificationsRecycler.addOnScrollListener(object : androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
             override fun onScrolled(rv: androidx.recyclerview.widget.RecyclerView, dx: Int, dy: Int) {
                 handleScrollDelta(dy, atTop = !rv.canScrollVertically(-1))
@@ -739,12 +775,14 @@ class MainActivity : AppCompatActivity() {
         }
         nc.notifSettingsButton.setOnClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            showNotificationSettingsDialog()
+            awaitingExternalResult = true
+            notifSettingsLauncher.launch(Intent(this, NotificationSettingsActivity::class.java))
         }
 
         nc.notifFilterGroup.setOnCheckedStateChangeListener { _, checkedIds ->
             val checkedId = checkedIds.firstOrNull() ?: R.id.filterAll
             currentNotifFilter = when (checkedId) {
+                R.id.filterNeedsYou -> NotifFilter.NEEDS_YOU
                 R.id.filterWorkflows -> NotifFilter.WORKFLOWS
                 R.id.filterIssuesPrs -> NotifFilter.ISSUES_PRS
                 R.id.filterReleases -> NotifFilter.RELEASES
@@ -753,162 +791,6 @@ class MainActivity : AppCompatActivity() {
             }
             applyNotificationFilter()
         }
-    }
-
-    private fun showNotificationSettingsDialog() {
-        val density = resources.displayMetrics.density
-        val pad = (20 * density).toInt()
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, pad / 2)
-        }
-
-        val guideCard = com.google.android.material.card.MaterialCardView(this).apply {
-            radius = 12 * density
-            cardElevation = 0f
-            setCardBackgroundColor(
-                MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHighest)
-            )
-            val cardMargin = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                LinearLayout.LayoutParams.WRAP_CONTENT
-            ).apply {
-                bottomMargin = (12 * density).toInt()
-            }
-            layoutParams = cardMargin
-        }
-        val guideInner = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            val innerPad = (12 * density).toInt()
-            setPadding(innerPad, innerPad, innerPad, innerPad)
-        }
-        val guideTitle = TextView(this).apply {
-            text = getString(R.string.notif_token_guide_title)
-            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary))
-        }
-        val guideBody = TextView(this).apply {
-            text = getString(R.string.notif_token_guide_body)
-            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
-            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
-            val topPad = (4 * density).toInt()
-            setPadding(0, topPad, 0, 0)
-        }
-        guideInner.addView(guideTitle)
-        guideInner.addView(guideBody)
-        guideCard.addView(guideInner)
-        container.addView(guideCard)
-
-        fun addToggle(labelRes: Int, initial: Boolean, onChanged: (Boolean) -> Unit): MaterialSwitch {
-            return MaterialSwitch(this).apply {
-                text = getString(labelRes)
-                isChecked = initial
-                setOnCheckedChangeListener { _, checked -> onChanged(checked) }
-                container.addView(this)
-            }
-        }
-
-        val masterSwitch = addToggle(R.string.notif_toggle_master, configStore.isNotificationsMasterEnabled) {
-            configStore.isNotificationsMasterEnabled = it
-        }
-        val wfSwitch = addToggle(R.string.notif_toggle_workflows, configStore.isLiveWorkflowsEnabled) {
-            configStore.isLiveWorkflowsEnabled = it
-        }
-        val issuesSwitch = addToggle(R.string.notif_toggle_issues, configStore.isIssuesNotifEnabled) {
-            configStore.isIssuesNotifEnabled = it
-        }
-        val prsSwitch = addToggle(R.string.notif_toggle_prs, configStore.isPrNotifEnabled) {
-            configStore.isPrNotifEnabled = it
-        }
-        val otherSwitch = addToggle(R.string.notif_toggle_other, configStore.isOtherNotificationsEnabled) {
-            configStore.isOtherNotificationsEnabled = it
-        }
-        val releasesSwitch = addToggle(R.string.notif_toggle_releases, configStore.isReleaseAlertsEnabled) {
-            configStore.isReleaseAlertsEnabled = it
-        }
-        val pollSwitch = addToggle(R.string.notif_toggle_live_poll, configStore.isLivePollingEnabled) {
-            configStore.isLivePollingEnabled = it
-        }
-
-        fun syncEnabled(master: Boolean) {
-            wfSwitch.isEnabled = master
-            issuesSwitch.isEnabled = master
-            prsSwitch.isEnabled = master
-            otherSwitch.isEnabled = master
-            releasesSwitch.isEnabled = master
-            pollSwitch.isEnabled = master
-        }
-        syncEnabled(masterSwitch.isChecked)
-        masterSwitch.setOnCheckedChangeListener { _, checked ->
-            configStore.isNotificationsMasterEnabled = checked
-            syncEnabled(checked)
-        }
-
-        val usernameInput = EditText(this).apply {
-            hint = getString(R.string.quick_username_hint)
-            setText(configStore.profileUsername)
-            setSingleLine(true)
-        }
-        val watchedInput = EditText(this).apply {
-            hint = getString(R.string.notif_watched_repos_hint)
-            setText(configStore.watchedRepos.joinToString(", "))
-        }
-        val hasSavedToken = configStore.hasApiToken()
-        val tokenInput = EditText(this).apply {
-            hint = getString(
-                if (hasSavedToken) R.string.notif_api_token_saved_hint else R.string.notif_api_token_hint
-            )
-            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
-            setSingleLine(true)
-        }
-        container.addView(usernameInput)
-        container.addView(watchedInput)
-        container.addView(tokenInput)
-
-        val scrollView = ScrollView(this).apply {
-            addView(container)
-        }
-
-        val builder = MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.notif_settings_dialog_title)
-            .setView(scrollView)
-            .setPositiveButton(R.string.save) { _, _ ->
-                configStore.profileUsername = usernameInput.text?.toString().orEmpty()
-                val repos = watchedInput.text?.toString().orEmpty()
-                    .split(",")
-                    .mapNotNull { ConfigStore.sanitizeRepoSlug(it)?.takeIf { s -> s.isNotEmpty() } }
-                configStore.watchedRepos = repos
-                val enteredToken = tokenInput.text?.toString().orEmpty().trim()
-                if (enteredToken.isNotEmpty()) {
-                    configStore.apiToken = enteredToken
-                }
-                BackgroundNotificationWorker.syncSchedule(
-                    this,
-                    configStore.isNotificationsMasterEnabled
-                )
-                refreshNotificationCenter(showSpinner = true)
-                startLivePollingIfEnabled()
-            }
-            .setNegativeButton(R.string.cancel, null)
-
-        if (hasSavedToken) {
-            builder.setNeutralButton(R.string.notif_clear_token) { _, _ ->
-                configStore.clearApiToken()
-                Toast.makeText(this, R.string.notif_token_cleared, Toast.LENGTH_SHORT).show()
-                BackgroundNotificationWorker.syncSchedule(
-                    this,
-                    configStore.isNotificationsMasterEnabled
-                )
-                refreshNotificationCenter(showSpinner = true)
-            }
-        }
-
-        val dialog = builder.create()
-        dialog.window?.setFlags(
-            WindowManager.LayoutParams.FLAG_SECURE,
-            WindowManager.LayoutParams.FLAG_SECURE
-        )
-        dialog.show()
     }
 
     private fun refreshNotificationCenter(showSpinner: Boolean) {
@@ -982,6 +864,12 @@ class MainActivity : AppCompatActivity() {
         val nc = binding.notificationCenterView
         val filtered = when (currentNotifFilter) {
             NotifFilter.ALL -> cachedNotifications
+            NotifFilter.NEEDS_YOU -> cachedNotifications.filter {
+                it.status == NotificationStatus.UNREAD ||
+                    it.status == NotificationStatus.IN_PROGRESS ||
+                    it.status == NotificationStatus.QUEUED ||
+                    it.status == NotificationStatus.FAILURE
+            }
             NotifFilter.WORKFLOWS -> cachedNotifications.filter { it.category == NotificationCategory.WORKFLOW }
             NotifFilter.ISSUES_PRS -> cachedNotifications.filter {
                 it.category == NotificationCategory.ISSUE || it.category == NotificationCategory.PULL_REQUEST

@@ -52,10 +52,28 @@
             android:name=".ui.AboutActivity"
             android:exported="false" />
 
+        <activity
+            android:name=".ui.NotificationSettingsActivity"
+            android:exported="false"
+            android:windowSoftInputMode="adjustResize" />
+
         <service
             android:name=".notifications.WorkflowMonitorService"
             android:exported="false"
             android:foregroundServiceType="dataSync" />
+
+        <receiver
+            android:name=".widget.CiStatusWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_ci_label">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+                <action android:name="moe.rgsekai.gitnodes.ACTION_REFRESH_CI_WIDGET" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_ci_status_info" />
+        </receiver>
 
     </application>
 
