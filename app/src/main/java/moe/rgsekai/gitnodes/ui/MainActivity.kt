@@ -74,7 +74,6 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var configStore: ConfigStore
     private lateinit var notificationRepository: NotificationRepository
-    private lateinit var profileReposAdapter: FavoritesAdapter
     private lateinit var favoritesAdapter: FavoritesAdapter
     private lateinit var notificationAdapter: NotificationAdapter
 
@@ -86,7 +85,6 @@ class MainActivity : AppCompatActivity() {
     private var currentTab: TabPage = TabPage.HOME_WEB
     private var currentNotifFilter: NotifFilter = NotifFilter.ALL
     private var cachedNotifications: List<NotificationItem> = emptyList()
-    private var cachedProfileRepos: List<String> = emptyList()
 
     private var isUnlocked = false
     private var awaitingExternalResult = false
@@ -126,7 +124,6 @@ class MainActivity : AppCompatActivity() {
                 return@registerForActivityResult
             }
             refreshFavoritesList()
-            refreshProfileRepos()
             applyTabBarStyle()
             webView?.let { wv ->
                 WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode)
@@ -376,7 +373,6 @@ class MainActivity : AppCompatActivity() {
             onDetectedUsername = { detected ->
                 if (configStore.profileUsername != detected) {
                     configStore.profileUsername = detected
-                    refreshProfileRepos()
                     refreshNotificationCenter(showSpinner = false)
                 }
             }
@@ -506,11 +502,6 @@ class MainActivity : AppCompatActivity() {
             showSearchDialog()
         }
 
-        quick.quickRefreshReposButton.setOnClickListener { view ->
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            refreshProfileRepos()
-        }
-
         val openQuickPath: (View, String) -> Unit = { view, path ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             configStore.getConfig().buildPathUri(path)?.let {
@@ -555,36 +546,6 @@ class MainActivity : AppCompatActivity() {
             openQuickPath(it, configStore.getConfig().navPaths.newIssue)
         }
 
-        profileReposAdapter = FavoritesAdapter(
-            showRemoveButton = false,
-            showPinButton = true,
-            onRepoClick = { slug ->
-                configStore.getConfig().buildRepoUri(slug)?.let {
-                    openUriInWebView(it, selectHomeTab = true)
-                }
-            },
-            onPinClick = { slug ->
-                configStore.favoriteRepos = (configStore.favoriteRepos + slug).distinct()
-                refreshFavoritesList()
-                Toast.makeText(this, getString(R.string.home_pinned_toast, slug), Toast.LENGTH_SHORT).show()
-            }
-        )
-        quick.profileReposRecycler.layoutManager = LinearLayoutManager(this)
-        quick.profileReposRecycler.adapter = profileReposAdapter
-
-        quick.setUsernameButton.setOnClickListener { view ->
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            showSetUsernameDialog()
-        }
-
-        quick.quickRepoFilterInput.addTextChangedListener(object : TextWatcher {
-            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
-            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
-                applyProfileReposFilter(s?.toString().orEmpty())
-            }
-            override fun afterTextChanged(s: Editable?) {}
-        })
-
         favoritesAdapter = FavoritesAdapter(
             showRemoveButton = true,
             onRepoClick = { slug ->
@@ -605,35 +566,6 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshFavoritesList()
-        refreshProfileRepos()
-    }
-
-    private fun refreshProfileRepos() {
-        val quick = binding.quickHubView
-        val username = configStore.profileUsername
-        quick.profileReposTitle.text = if (username.isNotBlank()) {
-            "${getString(R.string.quick_profile_repos_title)} ($username)"
-        } else {
-            getString(R.string.quick_profile_repos_title)
-        }
-
-        notificationRepository.fetchUserRepositories { repos ->
-            cachedProfileRepos = repos
-            applyProfileReposFilter(quick.quickRepoFilterInput.text?.toString().orEmpty())
-        }
-    }
-
-    private fun applyProfileReposFilter(query: String) {
-        val quick = binding.quickHubView
-        val trimmed = query.trim()
-        val filtered = if (trimmed.isEmpty()) {
-            cachedProfileRepos
-        } else {
-            cachedProfileRepos.filter { it.contains(trimmed, ignoreCase = true) }
-        }
-        profileReposAdapter.submitList(filtered)
-        quick.profileReposEmptyText.visibility =
-            if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun refreshFavoritesList() {
@@ -813,7 +745,6 @@ class MainActivity : AppCompatActivity() {
                 if (enteredToken.isNotEmpty()) {
                     configStore.apiToken = enteredToken
                 }
-                refreshProfileRepos()
                 refreshNotificationCenter(showSpinner = true)
                 startLivePollingIfEnabled()
             }
@@ -996,7 +927,6 @@ class MainActivity : AppCompatActivity() {
                                 val detected = raw?.trim()?.removeSurrounding("\"")?.trim().orEmpty()
                                 if (detected.isNotEmpty() && detected != "null") {
                                     configStore.profileUsername = detected
-                                    refreshProfileRepos()
                                     config.buildProfileUri(detected)?.let { uri ->
                                         hideOfflineView()
                                         wv.loadUrl(uri.toString())
@@ -1049,10 +979,6 @@ class MainActivity : AppCompatActivity() {
         if (!isWebTab) {
             binding.progressBar.visibility = View.GONE
             binding.offlineView.root.visibility = View.GONE
-        }
-
-        if (tab == TabPage.QUICK && cachedProfileRepos.isEmpty()) {
-            refreshProfileRepos()
         }
 
         if (tab == TabPage.CENTER) {
@@ -1118,7 +1044,6 @@ class MainActivity : AppCompatActivity() {
             .setView(container)
             .setPositiveButton(R.string.save) { _, _ ->
                 configStore.profileUsername = input.text?.toString().orEmpty()
-                refreshProfileRepos()
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
