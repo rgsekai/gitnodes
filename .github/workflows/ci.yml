@@ -33,19 +33,22 @@ jobs:
           SCHEME="${GITHUB_SERVER_URL%%://*}"
           HOST_WITH_PATH="${GITHUB_SERVER_URL#*://}"
           BASE_HOST="${HOST_WITH_PATH%%/*}"
+          API_HOST_WITH_PATH="${GITHUB_API_URL#*://}"
+          API_HOST="${API_HOST_WITH_PATH%%/*}"
 
           echo "GITNODES_SCHEME=${vars_scheme:-$SCHEME}" >> "$GITHUB_ENV"
           echo "GITNODES_BASE_HOST=${vars_base_host:-$BASE_HOST}" >> "$GITHUB_ENV"
+          echo "GITNODES_API_HOST=${vars_api_host:-$API_HOST}" >> "$GITHUB_ENV"
           echo "GITNODES_REPO_SLUG=${GITHUB_REPOSITORY}" >> "$GITHUB_ENV"
         env:
           vars_scheme: ${{ vars.GITNODES_SCHEME }}
           vars_base_host: ${{ vars.GITNODES_BASE_HOST }}
+          vars_api_host: ${{ vars.GITNODES_API_HOST }}
 
       - name: Build Debug and Release APKs
         env:
           GITNODES_ALLOWED_HOSTS: ${{ vars.GITNODES_ALLOWED_HOSTS }}
           GITNODES_DOCS_HOST: ${{ vars.GITNODES_DOCS_HOST }}
-          GITNODES_API_HOST: ${{ vars.GITNODES_API_HOST }}
           GITNODES_NAV_PATHS: ${{ vars.GITNODES_NAV_PATHS }}
           GITNODES_BANNER_SELECTORS: ${{ vars.GITNODES_BANNER_SELECTORS }}
         run: gradle assembleDebug assembleRelease --no-daemon

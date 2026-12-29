@@ -2,6 +2,9 @@ package moe.rgsekai.gitnodes.ui
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.graphics.RenderEffect
@@ -12,6 +15,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
@@ -49,6 +54,7 @@ import moe.rgsekai.gitnodes.notifications.NotificationAdapter
 import moe.rgsekai.gitnodes.notifications.NotificationCategory
 import moe.rgsekai.gitnodes.notifications.NotificationItem
 import moe.rgsekai.gitnodes.notifications.NotificationRepository
+import moe.rgsekai.gitnodes.notifications.NotificationStatus
 import moe.rgsekai.gitnodes.notifications.WorkflowMonitorService
 import moe.rgsekai.gitnodes.security.BiometricGate
 import moe.rgsekai.gitnodes.updates.UpdateChecker
@@ -308,6 +314,20 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
+        val overlayBottomPad = if (isOverlay) ((86 * density).toInt() + lastBottomInsetPx) else 0
+        binding.quickHubView.quickScrollView.setPadding(
+            binding.quickHubView.quickScrollView.paddingLeft,
+            binding.quickHubView.quickScrollView.paddingTop,
+            binding.quickHubView.quickScrollView.paddingRight,
+            overlayBottomPad
+        )
+        binding.notificationCenterView.notificationsRecycler.setPadding(
+            binding.notificationCenterView.notificationsRecycler.paddingLeft,
+            binding.notificationCenterView.notificationsRecycler.paddingTop,
+            binding.notificationCenterView.notificationsRecycler.paddingRight,
+            overlayBottomPad + (6 * density).toInt()
+        )
+
         val targetBottomId = if (isOverlay) ConstraintLayout.LayoutParams.PARENT_ID else R.id.bottomNavCard
         listOf(
             binding.swipeRefresh,
@@ -437,7 +457,23 @@ class MainActivity : AppCompatActivity() {
         )
 
         wv.setDownloadListener { url, userAgent, contentDisposition, mimeType, _ ->
-            DownloadHandler.enqueueDownload(this, url, userAgent, contentDisposition, mimeType)
+            DownloadHandler.enqueueDownload(this, wv, url, userAgent, contentDisposition, mimeType)
+        }
+
+        wv.setOnLongClickListener {
+            val hit = wv.hitTestResult
+            val extraUrl = hit.extra?.trim()
+            val isLinkOrImage = hit.type == WebView.HitTestResult.SRC_ANCHOR_TYPE ||
+                hit.type == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE ||
+                hit.type == WebView.HitTestResult.IMAGE_TYPE
+            if (isLinkOrImage && !extraUrl.isNullOrEmpty()) {
+                val parsed = Uri.parse(extraUrl)
+                if (UrlRouter.isSafeWebUri(parsed)) {
+                    showWebContextMenu(parsed)
+                    return@setOnLongClickListener true
+                }
+            }
+            false
         }
 
         val touchSlop = ViewConfiguration.get(this).scaledTouchSlop
@@ -574,6 +610,14 @@ class MainActivity : AppCompatActivity() {
             showSetUsernameDialog()
         }
 
+        quick.quickRepoFilterInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {
+                applyProfileReposFilter(s?.toString().orEmpty())
+            }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
         favoritesAdapter = FavoritesAdapter(
             showRemoveButton = true,
             onRepoClick = { slug ->
@@ -608,10 +652,21 @@ class MainActivity : AppCompatActivity() {
 
         notificationRepository.fetchUserRepositories { repos ->
             cachedProfileRepos = repos
-            profileReposAdapter.submitList(repos)
-            quick.profileReposEmptyText.visibility =
-                if (repos.isEmpty()) View.VISIBLE else View.GONE
+            applyProfileReposFilter(quick.quickRepoFilterInput.text?.toString().orEmpty())
         }
+    }
+
+    private fun applyProfileReposFilter(query: String) {
+        val quick = binding.quickHubView
+        val trimmed = query.trim()
+        val filtered = if (trimmed.isEmpty()) {
+            cachedProfileRepos
+        } else {
+            cachedProfileRepos.filter { it.contains(trimmed, ignoreCase = true) }
+        }
+        profileReposAdapter.submitList(filtered)
+        quick.profileReposEmptyText.visibility =
+            if (filtered.isEmpty()) View.VISIBLE else View.GONE
     }
 
     private fun refreshFavoritesList() {
@@ -749,6 +804,7 @@ class MainActivity : AppCompatActivity() {
             nc.notifSwipeRefresh.isRefreshing = false
             cachedNotifications = result.items
             applyNotificationFilter(apiConfigured = result.apiConfigured)
+            updateCenterTabBadge(result.items)
             if (result.hasActiveWorkflows &&
                 configStore.isNotificationsMasterEnabled &&
                 configStore.isLiveWorkflowsEnabled &&
@@ -757,6 +813,49 @@ class MainActivity : AppCompatActivity() {
                 WorkflowMonitorService.start(this)
             }
         }
+    }
+
+    private fun updateCenterTabBadge(items: List<NotificationItem>) {
+        val badgeCount = items.count {
+            it.status == NotificationStatus.IN_PROGRESS ||
+                it.status == NotificationStatus.QUEUED ||
+                it.status == NotificationStatus.UNREAD
+        }
+        if (badgeCount > 0) {
+            val badge = binding.bottomNav.getOrCreateBadge(R.id.nav_center)
+            badge.number = badgeCount
+            badge.isVisible = true
+        } else {
+            binding.bottomNav.removeBadge(R.id.nav_center)
+        }
+    }
+
+    private fun showWebContextMenu(uri: Uri) {
+        val options = arrayOf(
+            getString(R.string.context_copy_url),
+            getString(R.string.share_chooser_title),
+            getString(R.string.menu_open_browser)
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(uri.toString())
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> {
+                        val clipboard = getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("URL", uri.toString()))
+                        Toast.makeText(this, R.string.context_url_copied, Toast.LENGTH_SHORT).show()
+                    }
+                    1 -> {
+                        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_TEXT, uri.toString())
+                        }
+                        startActivity(Intent.createChooser(shareIntent, getString(R.string.share_chooser_title)))
+                    }
+                    2 -> UrlRouter.openExternal(this, uri, useCustomTab = true)
+                }
+            }
+            .show()
     }
 
     private fun applyNotificationFilter(apiConfigured: Boolean = configStore.getConfig().apiHost.isNotBlank()) {

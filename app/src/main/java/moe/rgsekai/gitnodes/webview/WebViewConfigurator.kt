@@ -11,6 +11,7 @@ import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import moe.rgsekai.gitnodes.BuildConfig
 import moe.rgsekai.gitnodes.config.AppConfig
+import moe.rgsekai.gitnodes.downloads.DownloadHandler
 
 object WebViewConfigurator {
 
@@ -58,8 +59,11 @@ object WebViewConfigurator {
                     webView,
                     BRIDGE_OBJECT_NAME,
                     setOf(origin)
-                ) { _, _, _, _, _ ->
-                    // Origin-scoped listener reserved for safe native-to-web messaging.
+                ) { _, message, _, _, _ ->
+                    val payload = message.data
+                    if (!payload.isNullOrBlank()) {
+                        DownloadHandler.saveBlobPayload(context, payload)
+                    }
                 }
             } catch (_: Exception) {
                 // Ignore if origin is invalid or listener registration is unsupported.

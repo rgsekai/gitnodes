@@ -22,6 +22,9 @@
     <string name="quick_username_dialog_title">Profile Username</string>
     <string name="quick_username_hint">Username (e.g. octocat)</string>
     <string name="quick_profile_repos_empty">Set your Profile Username or API Token to load repositories for your ID.</string>
+    <string name="quick_repo_filter_hint">Filter repositories…</string>
+    <string name="context_copy_url">Copy Link Address</string>
+    <string name="context_url_copied">Link copied to clipboard.</string>
 
     <!-- Custom Home (Web Dashboard style) -->
     <string name="home_title">Dashboard</string>

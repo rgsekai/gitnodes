@@ -287,8 +287,10 @@ class NotificationRepository(
                     val subject = obj.optJSONObject("subject")
                     val title = subject?.optString("title", "Notification").orEmpty()
                     val type = subject?.optString("type", "").orEmpty()
+                    val subjectApiUrl = subject?.optString("url", "").orEmpty()
                     val repo = obj.optJSONObject("repository")?.optString("full_name", "").orEmpty()
-                    val targetUri = config.buildPathUri(config.navPaths.notifications)
+                    val targetUri = convertApiSubjectToWebUri(config, subjectApiUrl, repo)
+                        ?: config.buildPathUri(config.navPaths.notifications)
 
                     val category = when (type.lowercase()) {
                         "issue" -> NotificationCategory.ISSUE
@@ -436,6 +438,36 @@ class NotificationRepository(
         } finally {
             connection?.disconnect()
         }
+    }
+
+    private fun convertApiSubjectToWebUri(
+        config: AppConfig,
+        subjectApiUrl: String,
+        repoSlug: String
+    ): Uri? {
+        if (!config.isConfigured() || subjectApiUrl.isBlank()) return null
+        val path = Uri.parse(subjectApiUrl).path?.trimStart('/') ?: return null
+        // Convert /repos/{owner}/{repo}/issues/{num} or /pulls/{num} or /commits/{sha}
+        val segments = path.split("/").filter { it.isNotEmpty() }
+        if (segments.size >= 5 && segments[0] == "repos") {
+            val owner = segments[1]
+            val repo = segments[2]
+            val resource = when (segments[3]) {
+                "pulls" -> "pull"
+                "commits" -> "commit"
+                else -> segments[3]
+            }
+            val id = segments[4]
+            return Uri.Builder()
+                .scheme("https")
+                .encodedAuthority(config.baseHost)
+                .appendPath(owner)
+                .appendPath(repo)
+                .appendPath(resource)
+                .appendPath(id)
+                .build()
+        }
+        return if (repoSlug.isNotBlank()) config.buildRepoUri(repoSlug) else null
     }
 
     private fun parseSafeUri(raw: String): Uri? {
