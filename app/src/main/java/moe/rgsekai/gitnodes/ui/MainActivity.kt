@@ -89,6 +89,7 @@ class MainActivity : AppCompatActivity() {
 
     private var isUnlocked = false
     private var awaitingExternalResult = false
+    private var isWebDrawerOpen = false
     private var lastFailedUrl: String? = null
     private var lastBottomInsetPx: Int = 0
 
@@ -127,7 +128,9 @@ class MainActivity : AppCompatActivity() {
             refreshFavoritesList()
             applyTabBarStyle()
             webView?.let { wv ->
-                WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode)
+                WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode) { isOpen ->
+                    handleWebDrawerState(isOpen)
+                }
                 if (result.resultCode == RESULT_OK) {
                     wv.reload()
                 }
@@ -345,13 +348,19 @@ class MainActivity : AppCompatActivity() {
         )
 
         val config = configStore.getConfig()
-        WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode)
+        WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode) { isOpen ->
+            handleWebDrawerState(isOpen)
+        }
 
         wv.webViewClient = GitNodesWebClient(
             context = this,
             configStore = configStore,
             onPageStarted = { url ->
                 lastFailedUrl = url
+                isWebDrawerOpen = false
+                if (!configStore.isHideBarOnScroll) {
+                    binding.orbitBottomBar.setBarHidden(false)
+                }
                 hideOfflineView()
                 if (currentTab == TabPage.HOME_WEB || currentTab == TabPage.PROFILE_WEB) {
                     binding.progressBar.visibility = View.VISIBLE
@@ -967,7 +976,15 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun handleWebDrawerState(isOpen: Boolean) {
+        isWebDrawerOpen = isOpen
+        if (binding.orbitBottomBar.isOverlayStyle()) {
+            binding.orbitBottomBar.setBarHidden(isOpen)
+        }
+    }
+
     private fun handleScrollDelta(dy: Int, atTop: Boolean) {
+        if (isWebDrawerOpen) return
         if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
             binding.orbitBottomBar.setBarHidden(false)
             return
@@ -986,6 +1003,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun switchTab(tab: TabPage, updateNavSelection: Boolean) {
         currentTab = tab
+        isWebDrawerOpen = false
         binding.orbitBottomBar.setBarHidden(false)
         val isWebTab = tab == TabPage.HOME_WEB || tab == TabPage.PROFILE_WEB
         binding.swipeRefresh.visibility = if (isWebTab) View.VISIBLE else View.GONE

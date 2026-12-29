@@ -3,6 +3,8 @@ package moe.rgsekai.gitnodes.webview
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Handler
+import android.os.Looper
 import android.webkit.CookieManager
 import android.webkit.WebSettings
 import android.webkit.WebView
@@ -12,6 +14,7 @@ import androidx.webkit.WebViewFeature
 import moe.rgsekai.gitnodes.BuildConfig
 import moe.rgsekai.gitnodes.config.AppConfig
 import moe.rgsekai.gitnodes.downloads.DownloadHandler
+import org.json.JSONObject
 
 object WebViewConfigurator {
 
@@ -20,7 +23,8 @@ object WebViewConfigurator {
         context: Context,
         webView: WebView,
         config: AppConfig,
-        isDesktopMode: Boolean
+        isDesktopMode: Boolean,
+        onDrawerStateChanged: (Boolean) -> Unit = {}
     ) {
         WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
 
@@ -62,6 +66,18 @@ object WebViewConfigurator {
                 ) { _, message, _, _, _ ->
                     val payload = message.data
                     if (!payload.isNullOrBlank()) {
+                        try {
+                            val obj = JSONObject(payload)
+                            if (obj.optString("type") == "drawer_state") {
+                                val open = obj.optBoolean("open", false)
+                                Handler(Looper.getMainLooper()).post {
+                                    onDrawerStateChanged(open)
+                                }
+                                return@addWebMessageListener
+                            }
+                        } catch (_: Exception) {
+                            // Fall through to download handler.
+                        }
                         DownloadHandler.saveBlobPayload(context, payload)
                     }
                 }

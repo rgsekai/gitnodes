@@ -27,6 +27,43 @@ object ScriptInjector {
         if (oledDark && isDark) {
             injectOledDarkCss(context, webView)
         }
+        injectDrawerObserverAndSafetyPadding(webView)
+    }
+
+    private fun injectDrawerObserverAndSafetyPadding(webView: WebView) {
+        val js = """
+            (function() {
+                var styleId = 'gitnodes-drawer-safety';
+                if (!document.getElementById(styleId)) {
+                    var s = document.createElement('style');
+                    s.id = styleId;
+                    s.textContent = 'dialog[open], [role="dialog"], .Overlay-body, .prc-Dialog-Body { padding-bottom: 92px !important; scroll-padding-bottom: 92px !important; }';
+                    (document.head || document.documentElement).appendChild(s);
+                }
+                if (window.__gitnodesDrawerObserver) return;
+                var lastOpen = null;
+                var checkDrawer = function() {
+                    var open = !!document.querySelector('dialog[open], [role="dialog"][aria-modal="true"], .Overlay--visible');
+                    if (open !== lastOpen) {
+                        lastOpen = open;
+                        if (window.gitnodesBridge) {
+                            window.gitnodesBridge.postMessage(JSON.stringify({ type: 'drawer_state', open: open }));
+                        }
+                    }
+                };
+                window.__gitnodesDrawerObserver = new MutationObserver(checkDrawer);
+                if (document.body) {
+                    window.__gitnodesDrawerObserver.observe(document.body, {
+                        childList: true,
+                        subtree: true,
+                        attributes: true,
+                        attributeFilter: ['open', 'class', 'aria-modal']
+                    });
+                }
+                checkDrawer();
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
     }
 
     fun injectDesktopViewport(webView: WebView) {
