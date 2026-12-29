@@ -272,5 +272,44 @@ data class AppConfig(
             .build()
     }
 
+    fun buildUserReposApiUri(username: String): Uri? {
+        if (apiHost.isBlank() || username.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("users")
+            .appendPath(username.trim())
+            .appendPath("repos")
+            .appendQueryParameter("sort", "updated")
+            .appendQueryParameter("per_page", "20")
+            .build()
+    }
+
+    fun buildAuthUserReposApiUri(): Uri? {
+        if (apiHost.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("user")
+            .appendPath("repos")
+            .appendQueryParameter("sort", "updated")
+            .appendQueryParameter("per_page", "20")
+            .build()
+    }
+
+    fun buildProfileUri(username: String): Uri? {
+        if (!isConfigured()) return null
+        val cleaned = username.trim().trimStart('/')
+        return if (cleaned.isNotEmpty() && !cleaned.contains("/")) {
+            Uri.Builder()
+                .scheme("https")
+                .encodedAuthority(baseHost)
+                .appendPath(cleaned)
+                .build()
+        } else {
+            buildPathUri(navPaths.profile)
+        }
+    }
+
     fun canCheckUpdates(): Boolean = apiHost.isNotBlank() && parseRepoSlug() != null
 }

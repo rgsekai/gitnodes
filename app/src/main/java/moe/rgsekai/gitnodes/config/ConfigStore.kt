@@ -3,6 +3,7 @@ package moe.rgsekai.gitnodes.config
 import android.content.Context
 import android.content.SharedPreferences
 import android.net.Uri
+import androidx.appcompat.app.AppCompatDelegate
 import moe.rgsekai.gitnodes.BuildConfig
 import org.json.JSONArray
 import org.json.JSONObject
@@ -240,6 +241,18 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getString(PREF_API_TOKEN, "").orEmpty()
         set(value) = settingsPrefs.edit().putString(PREF_API_TOKEN, value.trim()).apply()
 
+    var profileUsername: String
+        get() {
+            val saved = settingsPrefs.getString(PREF_PROFILE_USERNAME, null)
+            if (!saved.isNullOrBlank()) return saved
+            return getConfig().parseRepoSlug()?.first.orEmpty()
+        }
+        set(value) = settingsPrefs.edit().putString(PREF_PROFILE_USERNAME, value.trim()).apply()
+
+    var themeMode: Int
+        get() = settingsPrefs.getInt(PREF_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        set(value) = settingsPrefs.edit().putInt(PREF_THEME_MODE, value).apply()
+
     var isNotificationsMasterEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
         set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_MASTER, value).apply()
@@ -247,6 +260,14 @@ class ConfigStore(context: Context) {
     var isLiveWorkflowsEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_LIVE_WORKFLOWS, true)
         set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_LIVE_WORKFLOWS, value).apply()
+
+    var isIssuesNotifEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_NOTIF_ISSUES, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_ISSUES, value).apply()
+
+    var isPrNotifEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_NOTIF_PRS, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_PRS, value).apply()
 
     var isOtherNotificationsEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_OTHER, true)
@@ -298,8 +319,12 @@ class ConfigStore(context: Context) {
         private const val PREF_FAVORITE_REPOS = "favorite_repos"
         private const val PREF_WATCHED_REPOS = "watched_repos"
         private const val PREF_API_TOKEN = "api_token"
+        private const val PREF_PROFILE_USERNAME = "profile_username"
+        private const val PREF_THEME_MODE = "theme_mode"
         private const val PREF_NOTIF_MASTER = "notif_master_enabled"
         private const val PREF_NOTIF_LIVE_WORKFLOWS = "notif_live_workflows"
+        private const val PREF_NOTIF_ISSUES = "notif_issues_enabled"
+        private const val PREF_NOTIF_PRS = "notif_prs_enabled"
         private const val PREF_NOTIF_OTHER = "notif_other_enabled"
         private const val PREF_NOTIF_RELEASES = "notif_releases_enabled"
         private const val PREF_NOTIF_LIVE_POLLING = "notif_live_polling"

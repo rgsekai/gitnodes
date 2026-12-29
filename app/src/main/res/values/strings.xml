@@ -2,14 +2,26 @@
 <resources>
     <string name="app_name">GitNodes</string>
 
-    <!-- Bottom navigation -->
+    <!-- Bottom navigation (5 tabs) -->
     <string name="nav_home">Home</string>
+    <string name="nav_quick">Quick</string>
+    <string name="nav_center">Center</string>
+    <string name="nav_profile">Profile</string>
+    <string name="nav_settings">Settings</string>
     <string name="nav_inbox">Inbox</string>
     <string name="nav_explore">Explore</string>
     <string name="nav_repos">Repos</string>
     <string name="nav_issues">Issues</string>
     <string name="nav_notifications">Alerts</string>
     <string name="nav_menu">Menu</string>
+
+    <!-- Quick Tab -->
+    <string name="quick_title">Quick</string>
+    <string name="quick_profile_repos_title">Profile Repositories</string>
+    <string name="quick_set_username">Set Username</string>
+    <string name="quick_username_dialog_title">Profile Username</string>
+    <string name="quick_username_hint">Username (e.g. octocat)</string>
+    <string name="quick_profile_repos_empty">Set your Profile Username or API Token to load repositories for your ID.</string>
 
     <!-- Custom Home (Web Dashboard style) -->
     <string name="home_title">Dashboard</string>
@@ -48,18 +60,24 @@
     <string name="add">Add</string>
 
     <!-- Notification Center -->
-    <string name="notif_center_title">Notification Center</string>
+    <string name="notif_center_title">Center</string>
     <string name="notif_configure_btn">Configure</string>
-    <string name="notif_toggle_master">Master Alerts</string>
+    <string name="notif_settings_dialog_title">Notification Settings</string>
+    <string name="notif_toggle_master">Get Notified (Master Toggle)</string>
     <string name="notif_toggle_workflows">Live Workflows</string>
-    <string name="notif_toggle_other">Issues, PRs &amp; Events</string>
+    <string name="notif_toggle_issues">Issues</string>
+    <string name="notif_toggle_prs">Pull Requests</string>
+    <string name="notif_toggle_other">Other Notifications &amp; Events</string>
     <string name="notif_toggle_releases">Releases</string>
     <string name="notif_toggle_live_poll">Live Auto-Refresh (20s)</string>
     <string name="notif_filter_all">All</string>
     <string name="notif_filter_workflows">Workflows</string>
+    <string name="notif_filter_issues_prs">Issues &amp; PRs</string>
     <string name="notif_filter_inbox">Inbox &amp; Events</string>
     <string name="notif_filter_releases">Releases</string>
     <string name="notif_chip_workflow">Workflow</string>
+    <string name="notif_chip_issue">Issue</string>
+    <string name="notif_chip_pr">PR</string>
     <string name="notif_chip_inbox">Inbox</string>
     <string name="notif_chip_event">Event</string>
     <string name="notif_chip_release">Release</string>
@@ -125,8 +143,12 @@
     <string name="settings_external_custom_tab">Use Custom Tab for External Links</string>
     <string name="settings_external_custom_tab_summary">Open external links in Chrome Custom Tabs instead of default browser</string>
     <string name="settings_section_appearance">WebView &amp; Scripts</string>
-    <string name="settings_desktop_mode">Desktop Mode</string>
+    <string name="settings_desktop_mode">Desktop View</string>
     <string name="settings_desktop_mode_summary">Request desktop pages and wider viewport</string>
+    <string name="settings_theme_label">App Theme</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
     <string name="settings_hide_banners">Hide Configured Promo Banners</string>
     <string name="settings_hide_banners_summary">Inject hide_banners.js using configured CSS selectors</string>
     <string name="settings_oled_dark">OLED Pure-Black Overrides</string>

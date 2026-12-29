@@ -9,6 +9,7 @@ import android.webkit.WebView
 import android.widget.Toast
 import androidx.activity.enableEdgeToEdge
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import moe.rgsekai.gitnodes.BuildConfig
@@ -52,6 +53,13 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun bindState() {
+        val checkedThemeId = when (configStore.themeMode) {
+            AppCompatDelegate.MODE_NIGHT_NO -> R.id.btnThemeLight
+            AppCompatDelegate.MODE_NIGHT_YES -> R.id.btnThemeDark
+            else -> R.id.btnThemeSystem
+        }
+        binding.themeToggleGroup.check(checkedThemeId)
+
         binding.switchDocsInApp.isChecked = configStore.isOpenDocsInApp
         binding.switchExternalCustomTab.isChecked = configStore.isExternalCustomTab
         binding.switchDesktopMode.isChecked = configStore.isDesktopMode
@@ -70,6 +78,20 @@ class SettingsActivity : AppCompatActivity() {
     }
 
     private fun bindListeners() {
+        binding.themeToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
+            if (!isChecked) return@addOnButtonCheckedListener
+            val mode = when (checkedId) {
+                R.id.btnThemeLight -> AppCompatDelegate.MODE_NIGHT_NO
+                R.id.btnThemeDark -> AppCompatDelegate.MODE_NIGHT_YES
+                else -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+            if (configStore.themeMode != mode) {
+                configStore.themeMode = mode
+                AppCompatDelegate.setDefaultNightMode(mode)
+                setResult(RESULT_OK)
+            }
+        }
+
         binding.editEndpointsButton.setOnClickListener {
             startActivity(Intent(this, SetupActivity::class.java))
         }
