@@ -79,6 +79,7 @@
     <string name="notif_filter_inbox">Inbox &amp; Events</string>
     <string name="notif_filter_releases">Releases</string>
     <string name="notif_chip_workflow">Workflow</string>
+    <string name="notif_chip_commit">Commit</string>
     <string name="notif_chip_issue">Issue</string>
     <string name="notif_chip_pr">PR</string>
     <string name="notif_chip_inbox">Inbox</string>

@@ -54,6 +54,7 @@ class NotificationAdapter(
 
             binding.categoryChip.text = when (item.category) {
                 NotificationCategory.WORKFLOW -> ctx.getString(R.string.notif_chip_workflow)
+                NotificationCategory.COMMIT -> ctx.getString(R.string.notif_chip_commit)
                 NotificationCategory.ISSUE -> ctx.getString(R.string.notif_chip_issue)
                 NotificationCategory.PULL_REQUEST -> ctx.getString(R.string.notif_chip_pr)
                 NotificationCategory.INBOX -> ctx.getString(R.string.notif_chip_inbox)

@@ -148,6 +148,12 @@ class NotificationRepository(
                 }
             }
 
+            if (configStore.isOtherNotificationsEnabled) {
+                for (slug in repos.take(5)) {
+                    collected.addAll(fetchRepoCommits(config, slug, token))
+                }
+            }
+
             if (configStore.isReleaseAlertsEnabled) {
                 for (slug in repos.take(5)) {
                     fetchLatestRelease(config, slug, token)?.let { collected.add(it) }
@@ -212,7 +218,11 @@ class NotificationRepository(
                     val run = runs.optJSONObject(i) ?: continue
                     val id = run.optLong("id", 0L).toString()
                     val name = run.optString("name", "Workflow").ifBlank { "Workflow" }
+                    val displayTitle = run.optString("display_title", "").trim()
+                    val runNumber = run.optInt("run_number", 0)
                     val branch = run.optString("head_branch", "")
+                    val shortSha = run.optString("head_sha", "").take(7)
+                    val actor = run.optJSONObject("actor")?.optString("login", "").orEmpty()
                     val rawStatus = run.optString("status", "")
                     val conclusion = run.optString("conclusion", "")
                     val updatedAt = run.optString("updated_at", "")
@@ -285,13 +295,23 @@ class NotificationRepository(
                         else -> rawStatus.uppercase()
                     }
 
+                    val runLabel = if (runNumber > 0) "$name #$runNumber" else name
+                    val titleText = displayTitle.ifBlank { runLabel }
+                    val subtitleParts = buildList {
+                        add(statusLabel)
+                        add(runLabel)
+                        add(if (branch.isNotBlank()) "$slug ($branch)" else slug)
+                        if (shortSha.isNotBlank()) add(shortSha)
+                        if (actor.isNotBlank()) add(actor)
+                    }
+
                     add(
                         NotificationItem(
                             id = "wf_$stateKey",
                             category = NotificationCategory.WORKFLOW,
                             status = mappedStatus,
-                            title = name,
-                            subtitle = "$statusLabel • $slug" + if (branch.isNotBlank()) " ($branch)" else "",
+                            title = titleText,
+                            subtitle = subtitleParts.joinToString(" • "),
                             repoSlug = slug,
                             timestamp = updatedAt,
                             targetUri = targetUri
@@ -408,6 +428,53 @@ class NotificationRepository(
                             repoSlug = slug,
                             timestamp = createdAt,
                             targetUri = config.buildRepoUri(slug)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchRepoCommits(
+        config: AppConfig,
+        slug: String,
+        token: String
+    ): List<NotificationItem> {
+        val apiUri = config.buildRepoCommitsApiUri(slug) ?: return emptyList()
+        val body = httpGet(apiUri, token) ?: return emptyList()
+        return try {
+            val arr = JSONArray(body)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optJSONObject(i) ?: continue
+                    val sha = item.optString("sha", "")
+                    val shortSha = sha.take(7)
+                    val commit = item.optJSONObject("commit") ?: continue
+                    val message = commit.optString("message", "").lineSequence().firstOrNull().orEmpty().trim()
+                    val authorObj = commit.optJSONObject("author")
+                    val author = item.optJSONObject("author")?.optString("login")
+                        ?.takeIf { it.isNotBlank() }
+                        ?: authorObj?.optString("name").orEmpty()
+                    val date = authorObj?.optString("date", "").orEmpty()
+                    val htmlUrl = item.optString("html_url", "")
+                    val targetUri = parseSafeUri(htmlUrl) ?: config.buildRepoUri(slug)
+
+                    add(
+                        NotificationItem(
+                            id = "cmt_${slug}_$sha",
+                            category = NotificationCategory.COMMIT,
+                            status = NotificationStatus.INFO,
+                            title = message.ifBlank { "Commit $shortSha" },
+                            subtitle = listOfNotNull(
+                                shortSha.takeIf { it.isNotBlank() },
+                                author.takeIf { it.isNotBlank() },
+                                slug
+                            ).joinToString(" • "),
+                            repoSlug = slug,
+                            timestamp = date,
+                            targetUri = targetUri
                         )
                     )
                 }

@@ -4,6 +4,7 @@ import android.net.Uri
 
 enum class NotificationCategory {
     WORKFLOW,
+    COMMIT,
     ISSUE,
     PULL_REQUEST,
     INBOX,

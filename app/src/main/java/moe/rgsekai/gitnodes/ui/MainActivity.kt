@@ -438,6 +438,7 @@ class MainActivity : AppCompatActivity() {
                 if (configStore.profileUsername != detected) {
                     configStore.profileUsername = detected
                     refreshProfileRepos()
+                    refreshNotificationCenter(showSpinner = false)
                 }
             }
         )
@@ -942,7 +943,9 @@ class MainActivity : AppCompatActivity() {
             }
             NotifFilter.RELEASES -> cachedNotifications.filter { it.category == NotificationCategory.RELEASE }
             NotifFilter.OTHER -> cachedNotifications.filter {
-                it.category == NotificationCategory.INBOX || it.category == NotificationCategory.EVENT
+                it.category == NotificationCategory.COMMIT ||
+                    it.category == NotificationCategory.INBOX ||
+                    it.category == NotificationCategory.EVENT
             }
         }
         notificationAdapter.submitList(filtered)

@@ -278,6 +278,20 @@ data class AppConfig(
             .build()
     }
 
+    fun buildRepoCommitsApiUri(slug: String): Uri? {
+        if (apiHost.isBlank()) return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("repos")
+            .appendPath(owner)
+            .appendPath(repo)
+            .appendPath("commits")
+            .appendQueryParameter("per_page", "6")
+            .build()
+    }
+
     fun buildNotificationsApiUri(): Uri? {
         if (apiHost.isBlank()) return null
         return Uri.Builder()
