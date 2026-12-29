@@ -5,7 +5,7 @@ import org.json.JSONObject
 
 data class NavPaths(
     val home: String = "",
-    val repos: String = "repositories",
+    val repos: String = "repos",
     val issues: String = "issues",
     val pullRequests: String = "pulls",
     val discussions: String = "discussions",
@@ -361,6 +361,21 @@ data class AppConfig(
                 .build()
         } else {
             buildPathUri(navPaths.profile)
+        }
+    }
+
+    fun buildUserRepositoriesWebUri(username: String): Uri? {
+        if (!isConfigured()) return null
+        val cleaned = username.trim().trimStart('/')
+        return if (cleaned.isNotEmpty() && !cleaned.contains("/")) {
+            Uri.Builder()
+                .scheme("https")
+                .encodedAuthority(baseHost)
+                .appendPath(cleaned)
+                .appendQueryParameter("tab", "repositories")
+                .build()
+        } else {
+            buildPathUri(navPaths.repos)
         }
     }
 

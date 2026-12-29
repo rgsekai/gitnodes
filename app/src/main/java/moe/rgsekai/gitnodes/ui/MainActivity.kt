@@ -576,8 +576,11 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        quick.btnAllRepositories.setOnClickListener {
-            openQuickPath(it, configStore.getConfig().navPaths.repos)
+        quick.btnAllRepositories.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            configStore.getConfig().buildUserRepositoriesWebUri(configStore.profileUsername)?.let {
+                openUriInWebView(it, selectHomeTab = true)
+            }
         }
         quick.rowWorkIssues.setOnClickListener {
             openQuickPath(it, configStore.getConfig().navPaths.issues)
