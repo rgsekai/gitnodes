@@ -49,6 +49,8 @@ import moe.rgsekai.gitnodes.R
 import moe.rgsekai.gitnodes.config.ConfigStore
 import moe.rgsekai.gitnodes.databinding.ActivityMainBinding
 import moe.rgsekai.gitnodes.downloads.DownloadHandler
+import moe.rgsekai.gitnodes.downloads.DownloadPhase
+import moe.rgsekai.gitnodes.downloads.DownloadUiState
 import moe.rgsekai.gitnodes.notifications.FavoritesAdapter
 import moe.rgsekai.gitnodes.notifications.NotificationAdapter
 import moe.rgsekai.gitnodes.notifications.NotificationCategory
@@ -164,6 +166,7 @@ class MainActivity : AppCompatActivity() {
         setupQuickHub()
         setupNotificationCenter()
         setupBottomNavigation()
+        setupDownloadCard()
         applyTabBarStyle()
         setupOfflineView()
         requestNotificationPermissionIfNeeded()
@@ -230,6 +233,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        DownloadHandler.setListener(null)
         stopLivePolling()
         webView?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
@@ -1172,6 +1176,98 @@ class MainActivity : AppCompatActivity() {
             }
             .setNegativeButton(R.string.cancel, null)
             .show()
+    }
+
+    private fun setupDownloadCard() {
+        val card = binding.downloadCardView
+        card.downloadDismissButton.setOnClickListener {
+            DownloadHandler.dismissCard()
+        }
+        card.downloadPauseResumeButton.setOnClickListener {
+            DownloadHandler.togglePauseResume(this)
+        }
+        card.downloadCancelButton.setOnClickListener {
+            DownloadHandler.cancelActiveDownload(this)
+        }
+        card.downloadOpenButton.setOnClickListener {
+            DownloadHandler.openCompletedFile(this)
+        }
+        card.downloadFolderButton.setOnClickListener {
+            DownloadHandler.openDownloadsFolder(this)
+        }
+        DownloadHandler.setListener { state ->
+            renderDownloadCard(state)
+        }
+    }
+
+    private fun renderDownloadCard(state: DownloadUiState?) {
+        val card = binding.downloadCardView
+        if (state == null) {
+            card.downloadCardRoot.visibility = View.GONE
+            return
+        }
+        card.downloadCardRoot.visibility = View.VISIBLE
+        card.downloadFileName.text = state.fileName
+
+        val hasTotal = state.totalBytes > 0L
+        val pct = if (hasTotal) ((state.bytesDownloaded * 100L) / state.totalBytes).toInt().coerceIn(0, 100) else 0
+        val downloadedStr = android.text.format.Formatter.formatShortFileSize(this, state.bytesDownloaded)
+        val totalStr = if (hasTotal) android.text.format.Formatter.formatShortFileSize(this, state.totalBytes) else ""
+
+        when (state.phase) {
+            DownloadPhase.DOWNLOADING -> {
+                card.downloadProgressBar.visibility = View.VISIBLE
+                card.downloadProgressBar.isIndeterminate = !hasTotal
+                if (hasTotal) card.downloadProgressBar.setProgressCompat(pct, true)
+                card.downloadStatusText.text = if (hasTotal) {
+                    "$pct% • $downloadedStr / $totalStr"
+                } else if (state.bytesDownloaded > 0L) {
+                    downloadedStr
+                } else {
+                    getString(R.string.download_preparing)
+                }
+                card.downloadActiveActions.visibility = View.VISIBLE
+                card.downloadCompletedActions.visibility = View.GONE
+                card.downloadPauseResumeButton.visibility = if (state.canPause) View.VISIBLE else View.GONE
+                card.downloadPauseResumeButton.setText(R.string.download_pause)
+            }
+            DownloadPhase.PAUSED -> {
+                card.downloadProgressBar.visibility = View.VISIBLE
+                card.downloadProgressBar.isIndeterminate = !hasTotal
+                if (hasTotal) card.downloadProgressBar.setProgressCompat(pct, false)
+                card.downloadStatusText.text = if (hasTotal) {
+                    "${getString(R.string.download_paused)} • $pct% ($downloadedStr / $totalStr)"
+                } else {
+                    "${getString(R.string.download_paused)} • $downloadedStr"
+                }
+                card.downloadActiveActions.visibility = View.VISIBLE
+                card.downloadCompletedActions.visibility = View.GONE
+                card.downloadPauseResumeButton.visibility = if (state.canPause) View.VISIBLE else View.GONE
+                card.downloadPauseResumeButton.setText(R.string.download_resume)
+            }
+            DownloadPhase.COMPLETED -> {
+                card.downloadProgressBar.visibility = View.GONE
+                card.downloadStatusText.text = if (state.bytesDownloaded > 0L) {
+                    "${getString(R.string.download_complete)} • $downloadedStr"
+                } else {
+                    getString(R.string.download_complete)
+                }
+                card.downloadActiveActions.visibility = View.GONE
+                card.downloadCompletedActions.visibility = View.VISIBLE
+            }
+            DownloadPhase.CANCELLED -> {
+                card.downloadProgressBar.visibility = View.GONE
+                card.downloadStatusText.setText(R.string.download_cancelled)
+                card.downloadActiveActions.visibility = View.GONE
+                card.downloadCompletedActions.visibility = View.GONE
+            }
+            DownloadPhase.FAILED -> {
+                card.downloadProgressBar.visibility = View.GONE
+                card.downloadStatusText.setText(R.string.download_failed)
+                card.downloadActiveActions.visibility = View.GONE
+                card.downloadCompletedActions.visibility = View.GONE
+            }
+        }
     }
 
     private fun setupOfflineView() {

@@ -219,6 +219,15 @@
     <string name="download_blocked_non_https">Blocked non-HTTPS download URL.</string>
     <string name="download_blob_unsupported">In-memory blob downloads are not supported by Android DownloadManager.</string>
     <string name="download_failed">Could not start download.</string>
+    <string name="download_pause">Pause</string>
+    <string name="download_resume">Resume</string>
+    <string name="download_paused">Paused</string>
+    <string name="download_complete">Download complete</string>
+    <string name="download_cancelled">Download cancelled</string>
+    <string name="download_open">Open</string>
+    <string name="download_show_in_folder">Show in Folder</string>
+    <string name="download_no_app">No app found to open this file.</string>
+    <string name="download_preparing">Starting download…</string>
     <string name="update_available_title">Update Available (%1$s)</string>
     <string name="update_available_message">A newer release (%1$s) is available. Open the releases page in your browser?</string>
     <string name="update_open_release">Open Release</string>

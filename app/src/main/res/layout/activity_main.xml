@@ -89,6 +89,15 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent" />
 
+    <include
+        android:id="@+id/downloadCardView"
+        layout="@layout/view_download_card"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        app:layout_constraintBottom_toTopOf="@id/orbitBottomBar"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
     <moe.rgsekai.gitnodes.ui.OrbitBottomBar
         android:id="@+id/orbitBottomBar"
         android:layout_width="0dp"
