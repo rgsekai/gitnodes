@@ -280,6 +280,26 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getBoolean(PREF_HIDE_BAR_ON_SCROLL, false)
         set(value) = settingsPrefs.edit().putBoolean(PREF_HIDE_BAR_ON_SCROLL, value).apply()
 
+    var lastHomeUrl: String
+        get() = settingsPrefs.getString(PREF_LAST_HOME_URL, "").orEmpty()
+        set(value) = settingsPrefs.edit().putString(PREF_LAST_HOME_URL, value).apply()
+
+    var lastProfileUrl: String
+        get() = settingsPrefs.getString(PREF_LAST_PROFILE_URL, "").orEmpty()
+        set(value) = settingsPrefs.edit().putString(PREF_LAST_PROFILE_URL, value).apply()
+
+    var lastHomeScrollY: Int
+        get() = settingsPrefs.getInt(PREF_LAST_HOME_SCROLL_Y, 0)
+        set(value) = settingsPrefs.edit().putInt(PREF_LAST_HOME_SCROLL_Y, value.coerceAtLeast(0)).apply()
+
+    var lastProfileScrollY: Int
+        get() = settingsPrefs.getInt(PREF_LAST_PROFILE_SCROLL_Y, 0)
+        set(value) = settingsPrefs.edit().putInt(PREF_LAST_PROFILE_SCROLL_Y, value.coerceAtLeast(0)).apply()
+
+    var lastSelectedTab: String
+        get() = settingsPrefs.getString(PREF_LAST_SELECTED_TAB, "").orEmpty()
+        set(value) = settingsPrefs.edit().putString(PREF_LAST_SELECTED_TAB, value).apply()
+
     var isNotificationsMasterEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
         set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_MASTER, value).apply()
@@ -350,6 +370,11 @@ class ConfigStore(context: Context) {
         private const val PREF_THEME_MODE = "theme_mode"
         private const val PREF_NAVBAR_STYLE = "navbar_style_orbit"
         private const val PREF_HIDE_BAR_ON_SCROLL = "hide_bar_on_scroll"
+        private const val PREF_LAST_HOME_URL = "last_home_url"
+        private const val PREF_LAST_PROFILE_URL = "last_profile_url"
+        private const val PREF_LAST_HOME_SCROLL_Y = "last_home_scroll_y"
+        private const val PREF_LAST_PROFILE_SCROLL_Y = "last_profile_scroll_y"
+        private const val PREF_LAST_SELECTED_TAB = "last_selected_tab"
 
         const val NAV_STYLE_FLOATING_PILL = 0
         const val NAV_STYLE_EXPANDING_PILL = 1

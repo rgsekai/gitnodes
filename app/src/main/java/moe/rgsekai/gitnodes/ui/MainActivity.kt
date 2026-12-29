@@ -90,6 +90,7 @@ class MainActivity : AppCompatActivity() {
     private var isUnlocked = false
     private var awaitingExternalResult = false
     private var isWebDrawerOpen = false
+    private var pendingRestoreScrollY: Int = -1
     private var lastFailedUrl: String? = null
     private var lastBottomInsetPx: Int = 0
     private var lastForegroundPollMs: Long = 0L
@@ -174,9 +175,36 @@ class MainActivity : AppCompatActivity() {
         requestNotificationPermissionIfNeeded()
 
         if (savedInstanceState == null) {
-            val initialUri = extractIntentUri(intent) ?: config.baseUri()
-            if (initialUri != null) {
-                webView?.loadUrl(initialUri.toString())
+            val intentUri = extractIntentUri(intent)
+            if (intentUri != null) {
+                webView?.loadUrl(intentUri.toString())
+            } else {
+                val restoredTab = when (configStore.lastSelectedTab) {
+                    TabPage.QUICK.name -> TabPage.QUICK
+                    TabPage.CENTER.name -> TabPage.CENTER
+                    TabPage.PROFILE_WEB.name -> TabPage.PROFILE_WEB
+                    else -> TabPage.HOME_WEB
+                }
+                if (restoredTab != TabPage.HOME_WEB) {
+                    switchTab(restoredTab, updateNavSelection = true)
+                }
+                val initialUri = when (restoredTab) {
+                    TabPage.PROFILE_WEB -> {
+                        pendingRestoreScrollY = configStore.lastProfileScrollY
+                        parseSafeUrl(configStore.lastProfileUrl)
+                            ?: configStore.profileUsername.takeIf { it.isNotBlank() }?.let {
+                                config.buildProfileUri(it)
+                            }
+                            ?: config.baseUri()
+                    }
+                    else -> {
+                        pendingRestoreScrollY = configStore.lastHomeScrollY
+                        parseSafeUrl(configStore.lastHomeUrl) ?: config.baseUri()
+                    }
+                }
+                if (initialUri != null) {
+                    webView?.loadUrl(initialUri.toString())
+                }
             }
         }
 
@@ -210,6 +238,7 @@ class MainActivity : AppCompatActivity() {
 
     override fun onPause() {
         super.onPause()
+        saveCurrentWebTabState()
         stopLivePolling()
         CookieManager.getInstance().flush()
         webView?.onPause()
@@ -387,9 +416,23 @@ class MainActivity : AppCompatActivity() {
                     binding.progressBar.visibility = View.VISIBLE
                 }
             },
-            onPageFinished = {
+            onPageFinished = { url ->
                 binding.progressBar.visibility = View.GONE
                 binding.swipeRefresh.isRefreshing = false
+                if (!url.isNullOrBlank() && UrlRouter.isSafeWebUri(Uri.parse(url))) {
+                    if (currentTab == TabPage.HOME_WEB) {
+                        configStore.lastHomeUrl = url
+                    } else if (currentTab == TabPage.PROFILE_WEB) {
+                        configStore.lastProfileUrl = url
+                    }
+                }
+                val targetY = pendingRestoreScrollY
+                if (targetY > 0) {
+                    pendingRestoreScrollY = -1
+                    wv.postDelayed({ wv.scrollTo(0, targetY) }, 100L)
+                } else {
+                    pendingRestoreScrollY = -1
+                }
             },
             onMainFrameError = {
                 binding.progressBar.visibility = View.GONE
@@ -491,6 +534,11 @@ class MainActivity : AppCompatActivity() {
         }
 
         wv.setOnScrollChangeListener { _, _, scrollY, _, oldScrollY ->
+            if (currentTab == TabPage.HOME_WEB) {
+                configStore.lastHomeScrollY = scrollY
+            } else if (currentTab == TabPage.PROFILE_WEB) {
+                configStore.lastProfileScrollY = scrollY
+            }
             handleScrollDelta(scrollY - oldScrollY, atTop = scrollY <= 0)
         }
 
@@ -940,12 +988,24 @@ class MainActivity : AppCompatActivity() {
     private fun setupBottomNavigation() {
         binding.orbitBottomBar.setOnTabSelectedListener { itemId ->
             val config = configStore.getConfig()
+            saveCurrentWebTabState()
             when (itemId) {
                 R.id.nav_home -> {
+                    val wasHome = currentTab == TabPage.HOME_WEB
                     switchTab(TabPage.HOME_WEB, updateNavSelection = false)
-                    config.baseUri()?.let { uri ->
+                    val targetUri = if (!wasHome) {
+                        parseSafeUrl(configStore.lastHomeUrl) ?: config.baseUri()
+                    } else {
+                        config.baseUri()
+                    }
+                    if (targetUri != null) {
                         hideOfflineView()
-                        webView?.loadUrl(uri.toString())
+                        if (!wasHome && webView?.url == targetUri.toString()) {
+                            webView?.scrollTo(0, configStore.lastHomeScrollY)
+                        } else {
+                            pendingRestoreScrollY = if (!wasHome) configStore.lastHomeScrollY else 0
+                            webView?.loadUrl(targetUri.toString())
+                        }
                     }
                     true
                 }
@@ -958,32 +1018,46 @@ class MainActivity : AppCompatActivity() {
                     true
                 }
                 R.id.nav_profile -> {
+                    val wasProfile = currentTab == TabPage.PROFILE_WEB
                     switchTab(TabPage.PROFILE_WEB, updateNavSelection = false)
-                    val savedUser = configStore.profileUsername
-                    if (savedUser.isNotBlank()) {
-                        config.buildProfileUri(savedUser)?.let { uri ->
-                            hideOfflineView()
-                            webView?.loadUrl(uri.toString())
+                    val savedProfileUri = if (!wasProfile) parseSafeUrl(configStore.lastProfileUrl) else null
+                    if (savedProfileUri != null) {
+                        hideOfflineView()
+                        if (webView?.url == savedProfileUri.toString()) {
+                            webView?.scrollTo(0, configStore.lastProfileScrollY)
+                        } else {
+                            pendingRestoreScrollY = configStore.lastProfileScrollY
+                            webView?.loadUrl(savedProfileUri.toString())
                         }
                     } else {
-                        val wv = webView
-                        if (wv != null) {
-                            wv.evaluateJavascript(
-                                "(function(){var m=document.querySelector('meta[name=\"user-login\"]');return m?m.getAttribute('content')||'':'';})()"
-                            ) { raw ->
-                                val detected = raw?.trim()?.removeSurrounding("\"")?.trim().orEmpty()
-                                if (detected.isNotEmpty() && detected != "null") {
-                                    configStore.profileUsername = detected
-                                    config.buildProfileUri(detected)?.let { uri ->
-                                        hideOfflineView()
-                                        wv.loadUrl(uri.toString())
-                                    }
-                                } else {
-                                    showSetUsernameDialog()
-                                }
+                        val savedUser = configStore.profileUsername
+                        if (savedUser.isNotBlank()) {
+                            config.buildProfileUri(savedUser)?.let { uri ->
+                                hideOfflineView()
+                                pendingRestoreScrollY = 0
+                                webView?.loadUrl(uri.toString())
                             }
                         } else {
-                            showSetUsernameDialog()
+                            val wv = webView
+                            if (wv != null) {
+                                wv.evaluateJavascript(
+                                    "(function(){var m=document.querySelector('meta[name=\"user-login\"]');return m?m.getAttribute('content')||'':'';})()"
+                                ) { raw ->
+                                    val detected = raw?.trim()?.removeSurrounding("\"")?.trim().orEmpty()
+                                    if (detected.isNotEmpty() && detected != "null") {
+                                        configStore.profileUsername = detected
+                                        config.buildProfileUri(detected)?.let { uri ->
+                                            hideOfflineView()
+                                            pendingRestoreScrollY = 0
+                                            wv.loadUrl(uri.toString())
+                                        }
+                                    } else {
+                                        showSetUsernameDialog()
+                                    }
+                                }
+                            } else {
+                                showSetUsernameDialog()
+                            }
                         }
                     }
                     true
@@ -1027,8 +1101,29 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun saveCurrentWebTabState() {
+        val wv = webView ?: return
+        val currentUrl = wv.url?.trim().orEmpty()
+        if (currentUrl.isNotEmpty() && UrlRouter.isSafeWebUri(Uri.parse(currentUrl))) {
+            if (currentTab == TabPage.HOME_WEB) {
+                configStore.lastHomeUrl = currentUrl
+                configStore.lastHomeScrollY = wv.scrollY
+            } else if (currentTab == TabPage.PROFILE_WEB) {
+                configStore.lastProfileUrl = currentUrl
+                configStore.lastProfileScrollY = wv.scrollY
+            }
+        }
+    }
+
+    private fun parseSafeUrl(raw: String): Uri? {
+        if (raw.isBlank()) return null
+        val parsed = Uri.parse(raw)
+        return if (UrlRouter.isSafeWebUri(parsed)) parsed else null
+    }
+
     private fun switchTab(tab: TabPage, updateNavSelection: Boolean) {
         currentTab = tab
+        configStore.lastSelectedTab = tab.name
         isWebDrawerOpen = false
         binding.orbitBottomBar.setBarHidden(false)
         val isWebTab = tab == TabPage.HOME_WEB || tab == TabPage.PROFILE_WEB
