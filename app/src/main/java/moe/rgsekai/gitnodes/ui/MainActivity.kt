@@ -45,10 +45,12 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.PagerSnapHelper
 import androidx.recyclerview.widget.RecyclerView
 import androidx.webkit.WebViewCompat
+import com.google.android.material.bottomsheet.BottomSheetBehavior
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.google.android.material.color.MaterialColors
 import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.materialswitch.MaterialSwitch
+import moe.rgsekai.gitnodes.databinding.SheetMoreTabsBinding
 import org.json.JSONArray
 import org.json.JSONObject
 import moe.rgsekai.gitnodes.tabs.BrowserTab
@@ -92,6 +94,9 @@ class MainActivity : AppCompatActivity() {
 
     private val browserTabs = mutableListOf<BrowserTab>()
     private var activeBrowserTab: BrowserTab? = null
+    private var moreSheetDialog: BottomSheetDialog? = null
+    private var moreSheetBinding: SheetMoreTabsBinding? = null
+    private var topSystemInsetPx: Int = 0
     private val webView: WebView?
         get() = activeBrowserTab?.webView
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
@@ -184,7 +189,6 @@ class MainActivity : AppCompatActivity() {
         setupQuickHub()
         setupNotificationCenter()
         setupBottomNavigation()
-        setupTabSwitcher()
         setupDownloadCard()
         applyTabBarStyle()
         setupOfflineView()
@@ -310,6 +314,7 @@ class MainActivity : AppCompatActivity() {
         ViewCompat.setOnApplyWindowInsetsListener(binding.rootContainer) { view, insets ->
             val bars = insets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.ime())
             view.setPadding(bars.left, bars.top, bars.right, 0)
+            topSystemInsetPx = bars.top
             lastBottomInsetPx = bars.bottom
             applyTabBarStyle()
             insets
@@ -331,7 +336,6 @@ class MainActivity : AppCompatActivity() {
         binding.rootContainer.setBackgroundColor(bgColor)
         binding.quickHubView.root.setBackgroundColor(bgColor)
         binding.notificationCenterView.root.setBackgroundColor(bgColor)
-        binding.tabSwitcherView.tabSwitcherRoot.setBackgroundColor(bgColor)
 
         binding.orbitBottomBar.setStyle(configStore.navbarStyle, lastBottomInsetPx)
         if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
@@ -376,10 +380,6 @@ class MainActivity : AppCompatActivity() {
     private fun setupBackNavigation() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (binding.tabSwitcherView.tabSwitcherRoot.visibility == View.VISIBLE) {
-                    hideTabSwitcher()
-                    return
-                }
                 if (customView != null) {
                     exitFullscreen()
                     return
@@ -1471,8 +1471,27 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun setupTabSwitcher() {
-        val ts = binding.tabSwitcherView
+    private fun showMoreActionSheet() {
+        activeBrowserTab?.let { captureTabPreview(it) }
+        val dialog = BottomSheetDialog(this)
+        val sheetBinding = SheetMoreTabsBinding.inflate(layoutInflater)
+        moreSheetDialog = dialog
+        moreSheetBinding = sheetBinding
+
+        val d = resources.displayMetrics.density
+        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (isDark && configStore.isOledDarkEnabled) {
+            sheetBinding.moreSheetRoot.setBackgroundColor(android.graphics.Color.BLACK)
+        }
+
+        val targetHeight = (resources.displayMetrics.heightPixels - topSystemInsetPx - (12 * d).toInt())
+            .coerceAtLeast((420 * d).toInt())
+        sheetBinding.moreSheetRoot.layoutParams = ViewGroup.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT,
+            targetHeight
+        )
+
         tabSwitcherAdapter = TabSwitcherAdapter(
             onTabClick = { tab ->
                 switchToBrowserTab(tab)
@@ -1482,106 +1501,68 @@ class MainActivity : AppCompatActivity() {
                 closeBrowserTab(tab)
             }
         )
-        val carouselLm = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        ts.tabCarouselRecycler.layoutManager = carouselLm
-        ts.tabCarouselRecycler.adapter = tabSwitcherAdapter
-        PagerSnapHelper().attachToRecyclerView(ts.tabCarouselRecycler)
+        sheetBinding.tabCarouselRecycler.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        sheetBinding.tabCarouselRecycler.adapter = tabSwitcherAdapter
+        PagerSnapHelper().attachToRecyclerView(sheetBinding.tabCarouselRecycler)
 
         tabThumbAdapter = TabThumbAdapter { pos ->
-            ts.tabCarouselRecycler.smoothScrollToPosition(pos)
+            sheetBinding.tabCarouselRecycler.smoothScrollToPosition(pos)
         }
-        ts.tabThumbRecycler.layoutManager = LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
-        ts.tabThumbRecycler.adapter = tabThumbAdapter
+        sheetBinding.tabThumbRecycler.layoutManager =
+            LinearLayoutManager(this, LinearLayoutManager.HORIZONTAL, false)
+        sheetBinding.tabThumbRecycler.adapter = tabThumbAdapter
 
-        ts.tabNewButton.setOnClickListener {
+        sheetBinding.moreSettingsCard.setOnClickListener {
+            hideTabSwitcher()
+            awaitingExternalResult = true
+            settingsLauncher.launch(Intent(this, SettingsActivity::class.java))
+        }
+        sheetBinding.tabNewButton.setOnClickListener {
             val base = configStore.getConfig().baseUri()
             if (base != null) {
                 openUrlInNewTab(base, selectHomeTab = true)
             }
             hideTabSwitcher()
         }
-        ts.tabCloseAllButton.setOnClickListener {
+        sheetBinding.tabCloseAllButton.setOnClickListener {
             closeAllAndOpenFreshTab()
         }
-        ts.tabDoneButton.setOnClickListener {
+        sheetBinding.tabDoneButton.setOnClickListener {
             hideTabSwitcher()
         }
-    }
 
-    private fun showMoreActionSheet() {
-        val dialog = BottomSheetDialog(this)
-        val d = resources.displayMetrics.density
-        val pad = (16 * d).toInt()
-        val sheet = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, (12 * d).toInt(), pad, (24 * d).toInt())
-        }
-
-        fun addSheetItem(iconRes: Int, title: String, onClick: () -> Unit) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                val outValue = android.util.TypedValue()
-                context.theme.resolveAttribute(android.R.attr.selectableItemBackground, outValue, true)
-                setBackgroundResource(outValue.resourceId)
-                isClickable = true
-                isFocusable = true
-                setPadding((14 * d).toInt(), (14 * d).toInt(), (14 * d).toInt(), (14 * d).toInt())
-                setOnClickListener {
-                    dialog.dismiss()
-                    onClick()
-                }
+        dialog.setContentView(sheetBinding.root)
+        dialog.setOnShowListener {
+            val bottomSheet = dialog.findViewById<View>(com.google.android.material.R.id.design_bottom_sheet)
+            if (bottomSheet != null) {
+                bottomSheet.layoutParams.height = targetHeight
+                val behavior = BottomSheetBehavior.from(bottomSheet)
+                behavior.peekHeight = targetHeight
+                behavior.state = BottomSheetBehavior.STATE_EXPANDED
+                behavior.skipCollapsed = true
             }
-            val icon = android.widget.ImageView(this).apply {
-                setImageResource(iconRes)
-                setColorFilter(MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary))
-                layoutParams = LinearLayout.LayoutParams((24 * d).toInt(), (24 * d).toInt())
-            }
-            val label = TextView(this).apply {
-                text = title
-                setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleMedium)
-                setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurface))
-                setPadding((16 * d).toInt(), 0, 0, 0)
-            }
-            row.addView(icon)
-            row.addView(label)
-            sheet.addView(row)
+        }
+        dialog.setOnDismissListener {
+            moreSheetDialog = null
+            moreSheetBinding = null
         }
 
-        addSheetItem(
-            R.drawable.ic_tab_clear_all,
-            getString(R.string.tabs_title, browserTabs.size)
-        ) {
-            showTabSwitcher()
-        }
-        addSheetItem(
-            R.drawable.ic_nav_settings,
-            getString(R.string.nav_settings)
-        ) {
-            awaitingExternalResult = true
-            settingsLauncher.launch(Intent(this, SettingsActivity::class.java))
-        }
-
-        dialog.setContentView(sheet)
+        refreshTabSwitcherUi()
+        val activeIdx = browserTabs.indexOfFirst { it.id == activeBrowserTab?.id }.coerceAtLeast(0)
+        sheetBinding.tabCarouselRecycler.scrollToPosition(activeIdx)
         dialog.show()
     }
 
-    private fun showTabSwitcher() {
-        activeBrowserTab?.let { captureTabPreview(it) }
-        refreshTabSwitcherUi()
-        binding.tabSwitcherView.tabSwitcherRoot.visibility = View.VISIBLE
-        val activeIdx = browserTabs.indexOfFirst { it.id == activeBrowserTab?.id }.coerceAtLeast(0)
-        binding.tabSwitcherView.tabCarouselRecycler.scrollToPosition(activeIdx)
-    }
-
     private fun hideTabSwitcher() {
-        binding.tabSwitcherView.tabSwitcherRoot.visibility = View.GONE
+        moreSheetDialog?.dismiss()
+        moreSheetDialog = null
+        moreSheetBinding = null
     }
 
     private fun refreshTabSwitcherUi() {
-        val ts = binding.tabSwitcherView
+        val ts = moreSheetBinding ?: return
         val activeId = activeBrowserTab?.id.orEmpty()
-        ts.tabSwitcherActiveLabel.text = getString(R.string.tabs_active_count, browserTabs.size)
         ts.tabCountBadge.text = browserTabs.size.toString()
         tabSwitcherAdapter.submit(browserTabs.toList(), activeId)
         tabThumbAdapter.submit(browserTabs.toList(), activeId)
