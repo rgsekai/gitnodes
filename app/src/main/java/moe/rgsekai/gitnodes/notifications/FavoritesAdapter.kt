@@ -13,6 +13,7 @@ class FavoritesAdapter(
     private val showRemoveButton: Boolean = true,
     private val showPinButton: Boolean = false,
     private val onRepoClick: (String) -> Unit,
+    private val onRepoLongClick: (String) -> Unit = {},
     private val onRemoveClick: (String) -> Unit = {},
     private val onPinClick: (String) -> Unit = {}
 ) : ListAdapter<String, FavoritesAdapter.ViewHolder>(DIFF_CALLBACK) {
@@ -42,6 +43,11 @@ class FavoritesAdapter(
             binding.root.setOnClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onRepoClick(slug)
+            }
+            binding.root.setOnLongClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+                onRepoLongClick(slug)
+                true
             }
 
             binding.pinFavoriteButton.visibility = if (showPinButton) View.VISIBLE else View.GONE

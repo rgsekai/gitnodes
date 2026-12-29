@@ -548,15 +548,22 @@ class MainActivity : AppCompatActivity() {
         }
 
         favoritesAdapter = FavoritesAdapter(
-            showRemoveButton = true,
+            showRemoveButton = false,
             onRepoClick = { slug ->
                 configStore.getConfig().buildRepoUri(slug)?.let {
                     openUriInWebView(it, selectHomeTab = true)
                 }
             },
-            onRemoveClick = { slug ->
-                configStore.favoriteRepos = configStore.favoriteRepos.filterNot { it == slug }
-                refreshFavoritesList()
+            onRepoLongClick = { slug ->
+                MaterialAlertDialogBuilder(this)
+                    .setTitle(R.string.home_favorites)
+                    .setMessage(slug)
+                    .setPositiveButton(R.string.remove) { _, _ ->
+                        configStore.favoriteRepos = configStore.favoriteRepos.filterNot { it == slug }
+                        refreshFavoritesList()
+                    }
+                    .setNegativeButton(R.string.cancel, null)
+                    .show()
             }
         )
         quick.favoritesRecycler.layoutManager = LinearLayoutManager(this)
