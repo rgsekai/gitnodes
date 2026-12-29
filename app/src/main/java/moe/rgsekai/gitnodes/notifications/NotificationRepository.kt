@@ -116,12 +116,12 @@ class NotificationRepository(
             var hasActive = false
             val token = configStore.apiToken
             val configuredRepos = (configStore.watchedRepos + configStore.favoriteRepos).distinct()
-            val repos = if (configuredRepos.isNotEmpty()) {
-                configuredRepos
-            } else if (token.isNotBlank()) {
-                fetchAuthenticatedUserReposSync(config, token).take(6)
-            } else {
-                emptyList()
+            val username = configStore.profileUsername
+            val repos = when {
+                configuredRepos.isNotEmpty() -> configuredRepos
+                token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token).take(8)
+                username.isNotBlank() -> fetchPublicUserReposSync(config, username).take(8)
+                else -> emptyList()
             }
 
             if (configStore.isLiveWorkflowsEnabled) {
@@ -173,6 +173,16 @@ class NotificationRepository(
     private fun fetchAuthenticatedUserReposSync(config: AppConfig, token: String): List<String> {
         val apiUri = config.buildAuthUserReposApiUri() ?: return emptyList()
         val body = httpGet(apiUri, token) ?: return emptyList()
+        return parseRepoFullNames(body)
+    }
+
+    private fun fetchPublicUserReposSync(config: AppConfig, username: String): List<String> {
+        val apiUri = config.buildUserReposApiUri(username) ?: return emptyList()
+        val body = httpGet(apiUri, "") ?: return emptyList()
+        return parseRepoFullNames(body)
+    }
+
+    private fun parseRepoFullNames(body: String): List<String> {
         return try {
             val arr = JSONArray(body)
             buildList {

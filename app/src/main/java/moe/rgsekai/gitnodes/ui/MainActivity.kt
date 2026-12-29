@@ -803,6 +803,11 @@ class MainActivity : AppCompatActivity() {
             syncEnabled(checked)
         }
 
+        val usernameInput = EditText(this).apply {
+            hint = getString(R.string.quick_username_hint)
+            setText(configStore.profileUsername)
+            setSingleLine(true)
+        }
         val watchedInput = EditText(this).apply {
             hint = getString(R.string.notif_watched_repos_hint)
             setText(configStore.watchedRepos.joinToString(", "))
@@ -815,6 +820,7 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
+        container.addView(usernameInput)
         container.addView(watchedInput)
         container.addView(tokenInput)
 
@@ -826,6 +832,7 @@ class MainActivity : AppCompatActivity() {
             .setTitle(R.string.notif_settings_dialog_title)
             .setView(scrollView)
             .setPositiveButton(R.string.save) { _, _ ->
+                configStore.profileUsername = usernameInput.text?.toString().orEmpty()
                 val repos = watchedInput.text?.toString().orEmpty()
                     .split(",")
                     .mapNotNull { ConfigStore.sanitizeRepoSlug(it)?.takeIf { s -> s.isNotEmpty() } }
@@ -834,6 +841,7 @@ class MainActivity : AppCompatActivity() {
                 if (enteredToken.isNotEmpty()) {
                     configStore.apiToken = enteredToken
                 }
+                refreshProfileRepos()
                 refreshNotificationCenter(showSpinner = true)
                 startLivePollingIfEnabled()
             }
@@ -937,6 +945,7 @@ class MainActivity : AppCompatActivity() {
             nc.notifEmptyText.visibility = View.VISIBLE
             val hasUserScope = configStore.watchedRepos.isNotEmpty() ||
                 configStore.favoriteRepos.isNotEmpty() ||
+                configStore.profileUsername.isNotBlank() ||
                 configStore.apiToken.isNotBlank()
             nc.notifEmptyText.text = when {
                 !configStore.isNotificationsMasterEnabled -> getString(R.string.notif_empty_disabled)
