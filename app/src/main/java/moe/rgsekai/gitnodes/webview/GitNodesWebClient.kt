@@ -29,6 +29,10 @@ class GitNodesWebClient(
             return false
         }
 
+        if (UrlRouter.isSafeWebUri(uri) && (request.isRedirect || UrlRouter.isDownloadRedirect(uri))) {
+            return false
+        }
+
         UrlRouter.openExternal(context, uri, configStore.isExternalCustomTab)
         return true
     }

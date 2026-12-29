@@ -34,6 +34,18 @@ object UrlRouter {
         return false
     }
 
+    fun isDownloadRedirect(uri: Uri): Boolean {
+        val path = uri.path?.lowercase().orEmpty()
+        val query = uri.query?.lowercase().orEmpty()
+        return path.contains("/artifacts/") ||
+            path.contains("/releases/download/") ||
+            path.contains("/archive/") ||
+            path.endsWith(".apk") ||
+            path.endsWith(".zip") ||
+            path.endsWith(".tar.gz") ||
+            query.contains("attachment")
+    }
+
     fun openExternal(context: Context, uri: Uri, useCustomTab: Boolean): Boolean {
         val scheme = uri.scheme?.lowercase() ?: return false
         if (scheme != "https" && scheme != "http" && scheme != "mailto") {
