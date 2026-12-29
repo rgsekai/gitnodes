@@ -433,6 +433,12 @@ class MainActivity : AppCompatActivity() {
             },
             onSslErrorBlocked = {
                 Toast.makeText(this, R.string.ssl_error_blocked, Toast.LENGTH_LONG).show()
+            },
+            onDetectedUsername = { detected ->
+                if (configStore.profileUsername != detected) {
+                    configStore.profileUsername = detected
+                    refreshProfileRepos()
+                }
             }
         )
 
@@ -999,9 +1005,33 @@ class MainActivity : AppCompatActivity() {
                 }
                 R.id.nav_profile -> {
                     switchTab(TabPage.PROFILE_WEB, updateNavSelection = false)
-                    config.buildProfileUri(configStore.profileUsername)?.let { uri ->
-                        hideOfflineView()
-                        webView?.loadUrl(uri.toString())
+                    val savedUser = configStore.profileUsername
+                    if (savedUser.isNotBlank()) {
+                        config.buildProfileUri(savedUser)?.let { uri ->
+                            hideOfflineView()
+                            webView?.loadUrl(uri.toString())
+                        }
+                    } else {
+                        val wv = webView
+                        if (wv != null) {
+                            wv.evaluateJavascript(
+                                "(function(){var m=document.querySelector('meta[name=\"user-login\"]');return m?m.getAttribute('content')||'':'';})()"
+                            ) { raw ->
+                                val detected = raw?.trim()?.removeSurrounding("\"")?.trim().orEmpty()
+                                if (detected.isNotEmpty() && detected != "null") {
+                                    configStore.profileUsername = detected
+                                    refreshProfileRepos()
+                                    config.buildProfileUri(detected)?.let { uri ->
+                                        hideOfflineView()
+                                        wv.loadUrl(uri.toString())
+                                    }
+                                } else {
+                                    showSetUsernameDialog()
+                                }
+                            }
+                        } else {
+                            showSetUsernameDialog()
+                        }
                     }
                     true
                 }

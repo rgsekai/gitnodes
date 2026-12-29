@@ -20,7 +20,7 @@ data class NavPaths(
     val newIssue: String = "issues/new",
     val explore: String = "explore",
     val search: String = "search",
-    val profile: String = "settings/profile"
+    val profile: String = ""
 ) {
     fun toJsonString(): String {
         return JSONObject().apply {

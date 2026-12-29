@@ -17,7 +17,8 @@ class GitNodesWebClient(
     private val onPageStarted: (String?) -> Unit,
     private val onPageFinished: (String?) -> Unit,
     private val onMainFrameError: (String?) -> Unit,
-    private val onSslErrorBlocked: () -> Unit
+    private val onSslErrorBlocked: () -> Unit,
+    private val onDetectedUsername: (String) -> Unit = {}
 ) : WebViewClient() {
 
     override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
@@ -48,6 +49,14 @@ class GitNodesWebClient(
             oledDark = configStore.isOledDarkEnabled,
             isDesktopMode = configStore.isDesktopMode
         )
+        view.evaluateJavascript(
+            "(function(){var m=document.querySelector('meta[name=\"user-login\"]');return m?m.getAttribute('content')||'':'';})()"
+        ) { raw ->
+            val cleaned = raw?.trim()?.removeSurrounding("\"")?.trim().orEmpty()
+            if (cleaned.isNotEmpty() && cleaned != "null") {
+                onDetectedUsername(cleaned)
+            }
+        }
         onPageFinished(url)
     }
 
