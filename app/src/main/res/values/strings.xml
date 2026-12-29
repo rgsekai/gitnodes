@@ -11,16 +11,30 @@
     <string name="nav_notifications">Alerts</string>
     <string name="nav_menu">Menu</string>
 
-    <!-- Custom Home -->
-    <string name="home_title">Home</string>
-    <string name="home_my_work">My Work</string>
+    <!-- Custom Home (Web Dashboard style) -->
+    <string name="home_title">Dashboard</string>
+    <string name="home_greeting_morning">Good morning!</string>
+    <string name="home_greeting_afternoon">Good afternoon!</string>
+    <string name="home_greeting_evening">Good evening!</string>
+    <string name="home_preview_badge">Preview</string>
+    <string name="home_ai_hint">Ask anything</string>
+    <string name="home_ai_chat_label">AI Chat</string>
+    <string name="home_ai_send">Send</string>
+    <string name="home_all_repositories">All repositories</string>
+    <string name="home_my_work">Quick Access</string>
     <string name="home_work_issues">Issues</string>
     <string name="home_work_prs">Pull Requests</string>
     <string name="home_work_discussions">Discussions</string>
-    <string name="home_work_top_repos">Top Repositories</string>
+    <string name="home_work_top_repos">All Repositories</string>
     <string name="home_work_orgs">Organizations</string>
     <string name="home_work_starred">Starred</string>
-    <string name="home_favorites">Favorites</string>
+    <string name="home_work_projects">Projects</string>
+    <string name="home_work_gists">Gists</string>
+    <string name="home_work_explore">Explore</string>
+    <string name="home_work_codespaces">Codespaces</string>
+    <string name="home_work_copilot">Copilot</string>
+    <string name="home_work_new_repo">Create new repository</string>
+    <string name="home_favorites">Top repositories</string>
     <string name="home_add_favorite">Add</string>
     <string name="home_favorites_empty">Tap + Add to pin your favorite owner/repo shortcuts.</string>
     <string name="home_desktop_on">Desktop</string>

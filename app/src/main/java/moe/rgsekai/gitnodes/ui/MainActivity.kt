@@ -15,6 +15,7 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -50,6 +51,7 @@ import moe.rgsekai.gitnodes.webview.GitNodesChromeClient
 import moe.rgsekai.gitnodes.webview.GitNodesWebClient
 import moe.rgsekai.gitnodes.webview.UrlRouter
 import moe.rgsekai.gitnodes.webview.WebViewConfigurator
+import java.util.Calendar
 import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
@@ -406,6 +408,12 @@ class MainActivity : AppCompatActivity() {
     private fun setupCustomHome() {
         val home = binding.customHomeView
         syncDesktopChip()
+        updateGreeting()
+
+        home.homeDrawerButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showWebNavigationDrawerSheet()
+        }
 
         home.homeDesktopChip.setOnClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -417,13 +425,9 @@ class MainActivity : AppCompatActivity() {
             showSearchDialog()
         }
 
-        home.homeRefreshButton.setOnClickListener { view ->
+        home.homeInboxButton.setOnClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            refreshFavoritesList()
-            if (webViewInitializedUrl) {
-                webView?.reload()
-            }
-            Toast.makeText(this, R.string.menu_refresh, Toast.LENGTH_SHORT).show()
+            switchMode(ScreenMode.INBOX, updateNavSelection = true)
         }
 
         home.homeQuickAddButton.setOnClickListener { view ->
@@ -431,11 +435,46 @@ class MainActivity : AppCompatActivity() {
             showQuickCreateDialog()
         }
 
+        val submitAiPrompt: () -> Unit = {
+            val prompt = home.homeAiPromptInput.text?.toString().orEmpty().trim()
+            configStore.getConfig().buildCopilotUri(prompt)?.let { uri ->
+                home.homeAiPromptInput.setText("")
+                openUriInWebView(uri)
+            }
+        }
+
+        home.homeAiSendButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            submitAiPrompt()
+        }
+
+        home.homeAiChatChip.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            submitAiPrompt()
+        }
+
+        home.homeAiAttachButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showQuickCreateDialog()
+        }
+
+        home.homeAiPromptInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEND) {
+                submitAiPrompt()
+                true
+            } else {
+                false
+            }
+        }
+
         val openWorkPath: (View, String) -> Unit = { view, path ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             configStore.getConfig().buildPathUri(path)?.let { openUriInWebView(it) }
         }
 
+        home.btnAllRepositories.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.repos)
+        }
         home.rowWorkIssues.setOnClickListener {
             openWorkPath(it, configStore.getConfig().navPaths.issues)
         }
@@ -445,14 +484,20 @@ class MainActivity : AppCompatActivity() {
         home.rowWorkDiscussions.setOnClickListener {
             openWorkPath(it, configStore.getConfig().navPaths.discussions)
         }
-        home.rowWorkRepos.setOnClickListener {
-            openWorkPath(it, configStore.getConfig().navPaths.repos)
-        }
         home.rowWorkOrgs.setOnClickListener {
             openWorkPath(it, configStore.getConfig().navPaths.organizations)
         }
+        home.rowWorkProjects.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.projects)
+        }
         home.rowWorkStarred.setOnClickListener {
             openWorkPath(it, configStore.getConfig().navPaths.starred)
+        }
+        home.rowWorkGists.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.gists)
+        }
+        home.rowWorkExplore.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.explore)
         }
 
         favoritesAdapter = FavoritesAdapter(
@@ -473,6 +518,82 @@ class MainActivity : AppCompatActivity() {
         }
 
         refreshFavoritesList()
+    }
+
+    private fun updateGreeting() {
+        val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
+        val resId = when {
+            hour < 12 -> R.string.home_greeting_morning
+            hour < 18 -> R.string.home_greeting_afternoon
+            else -> R.string.home_greeting_evening
+        }
+        binding.customHomeView.homeGreetingText.setText(resId)
+    }
+
+    private fun showWebNavigationDrawerSheet() {
+        val dialog = BottomSheetDialog(this)
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val pad = (16 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+        }
+        val config = configStore.getConfig()
+
+        fun addDrawerItem(label: String, action: () -> Unit) {
+            val tv = TextView(this).apply {
+                text = label
+                textSize = 16f
+                val vPad = (12 * resources.displayMetrics.density).toInt()
+                val hPad = (8 * resources.displayMetrics.density).toInt()
+                setPadding(hPad, vPad, hPad, vPad)
+                setOnClickListener { view ->
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                    dialog.dismiss()
+                    action()
+                }
+            }
+            container.addView(tv)
+        }
+
+        addDrawerItem(getString(R.string.nav_home)) {
+            switchMode(ScreenMode.HOME, updateNavSelection = true)
+        }
+        addDrawerItem(getString(R.string.home_quick_open_web_home)) {
+            config.baseUri()?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_issues)) {
+            config.buildPathUri(config.navPaths.issues)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_prs)) {
+            config.buildPathUri(config.navPaths.pullRequests)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_all_repositories)) {
+            config.buildPathUri(config.navPaths.repos)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_projects)) {
+            config.buildPathUri(config.navPaths.projects)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_discussions)) {
+            config.buildPathUri(config.navPaths.discussions)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_orgs)) {
+            config.buildPathUri(config.navPaths.organizations)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_codespaces)) {
+            config.buildPathUri(config.navPaths.codespaces)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_copilot)) {
+            config.buildPathUri(config.navPaths.copilot)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_explore)) {
+            config.buildPathUri(config.navPaths.explore)?.let { openUriInWebView(it) }
+        }
+        addDrawerItem(getString(R.string.home_work_new_repo)) {
+            config.buildPathUri(config.navPaths.newRepo)?.let { openUriInWebView(it) }
+        }
+
+        dialog.setContentView(container)
+        dialog.show()
     }
 
     private fun refreshFavoritesList() {
@@ -838,6 +959,7 @@ class MainActivity : AppCompatActivity() {
         binding.customHomeView.root.visibility = View.GONE
         binding.notificationCenterView.root.visibility = View.GONE
         binding.bottomNav.visibility = View.GONE
+        binding.bottomNavDivider.visibility = View.GONE
         binding.webviewMissingView.root.visibility = View.VISIBLE
         binding.webviewMissingView.openWebViewSettingsButton.setOnClickListener {
             val intent = Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS)
@@ -856,6 +978,7 @@ class MainActivity : AppCompatActivity() {
         binding.fullscreenContainer.addView(view)
         binding.fullscreenContainer.visibility = View.VISIBLE
         binding.bottomNav.visibility = View.GONE
+        binding.bottomNavDivider.visibility = View.GONE
     }
 
     private fun exitFullscreen() {
@@ -865,6 +988,7 @@ class MainActivity : AppCompatActivity() {
         customViewCallback = null
         binding.fullscreenContainer.visibility = View.GONE
         binding.bottomNav.visibility = View.VISIBLE
+        binding.bottomNavDivider.visibility = View.VISIBLE
     }
 
     private fun showMenuSheet() {

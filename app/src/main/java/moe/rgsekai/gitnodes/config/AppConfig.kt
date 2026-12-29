@@ -11,6 +11,11 @@ data class NavPaths(
     val discussions: String = "discussions",
     val organizations: String = "settings/organizations",
     val starred: String = "stars",
+    val projects: String = "projects",
+    val gists: String = "gist",
+    val codespaces: String = "codespaces",
+    val copilot: String = "copilot",
+    val newRepo: String = "new",
     val notifications: String = "notifications",
     val newIssue: String = "issues/new",
     val explore: String = "explore",
@@ -26,6 +31,11 @@ data class NavPaths(
             put("discussions", discussions)
             put("organizations", organizations)
             put("starred", starred)
+            put("projects", projects)
+            put("gists", gists)
+            put("codespaces", codespaces)
+            put("copilot", copilot)
+            put("newRepo", newRepo)
             put("notifications", notifications)
             put("newIssue", newIssue)
             put("explore", explore)
@@ -51,6 +61,11 @@ data class NavPaths(
                         discussions = cleanPath(obj.optString("discussions", d.discussions)),
                         organizations = cleanPath(obj.optString("organizations", d.organizations)),
                         starred = cleanPath(obj.optString("starred", d.starred)),
+                        projects = cleanPath(obj.optString("projects", d.projects)),
+                        gists = cleanPath(obj.optString("gists", d.gists)),
+                        codespaces = cleanPath(obj.optString("codespaces", d.codespaces)),
+                        copilot = cleanPath(obj.optString("copilot", d.copilot)),
+                        newRepo = cleanPath(obj.optString("newRepo", d.newRepo)),
                         notifications = cleanPath(obj.optString("notifications", d.notifications)),
                         newIssue = cleanPath(obj.optString("newIssue", d.newIssue)),
                         explore = cleanPath(obj.optString("explore", d.explore)),
@@ -147,6 +162,15 @@ data class AppConfig(
         val builder = buildPathUri(navPaths.search)?.buildUpon() ?: return null
         if (query.isNotBlank()) {
             builder.appendQueryParameter("q", query.trim())
+        }
+        return builder.build()
+    }
+
+    fun buildCopilotUri(prompt: String): Uri? {
+        if (!isConfigured()) return null
+        val builder = buildPathUri(navPaths.copilot)?.buildUpon() ?: return null
+        if (prompt.isNotBlank()) {
+            builder.appendQueryParameter("prompt", prompt.trim())
         }
         return builder.build()
     }
