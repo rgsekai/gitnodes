@@ -213,10 +213,7 @@ class ConfigStore(context: Context) {
     var favoriteRepos: List<String>
         get() {
             val raw = settingsPrefs.getString(PREF_FAVORITE_REPOS, null)
-            if (raw.isNullOrBlank()) {
-                val defaultSlug = getConfig().repoSlug
-                return if (defaultSlug.isNotBlank()) listOf(defaultSlug) else emptyList()
-            }
+            if (raw.isNullOrBlank()) return emptyList()
             return parseStringList(raw)
         }
         set(value) {
@@ -242,11 +239,7 @@ class ConfigStore(context: Context) {
         set(value) = settingsPrefs.edit().putString(PREF_API_TOKEN, value.trim()).apply()
 
     var profileUsername: String
-        get() {
-            val saved = settingsPrefs.getString(PREF_PROFILE_USERNAME, null)
-            if (!saved.isNullOrBlank()) return saved
-            return getConfig().parseRepoSlug()?.first.orEmpty()
-        }
+        get() = settingsPrefs.getString(PREF_PROFILE_USERNAME, "").orEmpty()
         set(value) = settingsPrefs.edit().putString(PREF_PROFILE_USERNAME, value.trim()).apply()
 
     var themeMode: Int

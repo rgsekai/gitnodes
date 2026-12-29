@@ -875,9 +875,13 @@ class MainActivity : AppCompatActivity() {
 
         if (filtered.isEmpty()) {
             nc.notifEmptyText.visibility = View.VISIBLE
+            val hasUserScope = configStore.watchedRepos.isNotEmpty() ||
+                configStore.favoriteRepos.isNotEmpty() ||
+                configStore.apiToken.isNotBlank()
             nc.notifEmptyText.text = when {
                 !configStore.isNotificationsMasterEnabled -> getString(R.string.notif_empty_disabled)
                 !apiConfigured -> getString(R.string.notif_empty_unconfigured)
+                !hasUserScope -> getString(R.string.notif_empty_no_account)
                 else -> getString(R.string.notif_empty_none)
             }
         } else {

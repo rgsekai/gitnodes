@@ -84,8 +84,9 @@
     <string name="notif_chip_inbox">Inbox</string>
     <string name="notif_chip_event">Event</string>
     <string name="notif_chip_release">Release</string>
-    <string name="notif_empty_disabled">Notification Center is turned off. Enable Master Alerts above.</string>
-    <string name="notif_empty_unconfigured">Set API Host &amp; Watched Repos (owner/repo) to stream live workflows and notifications.</string>
+    <string name="notif_empty_disabled">Notification Center is turned off. Enable Master Alerts in settings.</string>
+    <string name="notif_empty_unconfigured">Set API Host in Advanced Settings to stream live workflows and notifications.</string>
+    <string name="notif_empty_no_account">Tap the Settings icon (⚙) above to add your Watched Repos or API Token.</string>
     <string name="notif_empty_none">No notifications or workflow runs found.</string>
     <string name="notif_config_title">Notification Center Config</string>
     <string name="notif_watched_repos_hint">Watched Repos (comma-separated owner/repo)</string>
