@@ -272,13 +272,9 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getInt(PREF_THEME_MODE, AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         set(value) = settingsPrefs.edit().putInt(PREF_THEME_MODE, value).apply()
 
-    var tabBarLayout: Int
-        get() = settingsPrefs.getInt(PREF_TAB_BAR_LAYOUT, TAB_LAYOUT_EDGE)
-        set(value) = settingsPrefs.edit().putInt(PREF_TAB_BAR_LAYOUT, value).apply()
-
-    var tabBarSurface: Int
-        get() = settingsPrefs.getInt(PREF_TAB_BAR_SURFACE, TAB_SURFACE_SOLID)
-        set(value) = settingsPrefs.edit().putInt(PREF_TAB_BAR_SURFACE, value).apply()
+    var navbarStyle: Int
+        get() = settingsPrefs.getInt(PREF_NAVBAR_STYLE, NAV_STYLE_FLOATING_PILL)
+        set(value) = settingsPrefs.edit().putInt(PREF_NAVBAR_STYLE, value).apply()
 
     var isNotificationsMasterEnabled: Boolean
         get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
@@ -348,15 +344,13 @@ class ConfigStore(context: Context) {
         private const val PREF_API_TOKEN = "api_token"
         private const val PREF_PROFILE_USERNAME = "profile_username"
         private const val PREF_THEME_MODE = "theme_mode"
-        private const val PREF_TAB_BAR_LAYOUT = "tab_bar_layout"
-        private const val PREF_TAB_BAR_SURFACE = "tab_bar_surface"
+        private const val PREF_NAVBAR_STYLE = "navbar_style_orbit"
 
-        const val TAB_LAYOUT_EDGE = 0
-        const val TAB_LAYOUT_FLOATING = 1
-
-        const val TAB_SURFACE_SOLID = 0
-        const val TAB_SURFACE_TRANSLUCENT = 1
-        const val TAB_SURFACE_BLUR = 2
+        const val NAV_STYLE_FLOATING_PILL = 0
+        const val NAV_STYLE_EXPANDING_PILL = 1
+        const val NAV_STYLE_DOCKED_BAR = 2
+        const val NAV_STYLE_MINIMAL_GLOW = 3
+        const val NAV_STYLE_TRANSLUCENT_FADE = 4
         private const val PREF_NOTIF_MASTER = "notif_master_enabled"
         private const val PREF_NOTIF_LIVE_WORKFLOWS = "notif_live_workflows"
         private const val PREF_NOTIF_ISSUES = "notif_issues_enabled"

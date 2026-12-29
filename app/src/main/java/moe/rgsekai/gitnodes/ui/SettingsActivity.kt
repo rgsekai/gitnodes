@@ -60,19 +60,7 @@ class SettingsActivity : AppCompatActivity() {
         }
         binding.themeToggleGroup.check(checkedThemeId)
 
-        val checkedTabLayoutId = if (configStore.tabBarLayout == ConfigStore.TAB_LAYOUT_FLOATING) {
-            R.id.btnTabFloating
-        } else {
-            R.id.btnTabEdge
-        }
-        binding.tabLayoutToggleGroup.check(checkedTabLayoutId)
-
-        val checkedTabSurfaceId = when (configStore.tabBarSurface) {
-            ConfigStore.TAB_SURFACE_TRANSLUCENT -> R.id.btnTabTranslucent
-            ConfigStore.TAB_SURFACE_BLUR -> R.id.btnTabBlur
-            else -> R.id.btnTabSolid
-        }
-        binding.tabSurfaceToggleGroup.check(checkedTabSurfaceId)
+        updateNavbarStyleButtonLabel()
 
         binding.switchDocsInApp.isChecked = configStore.isOpenDocsInApp
         binding.switchExternalCustomTab.isChecked = configStore.isExternalCustomTab
@@ -106,24 +94,8 @@ class SettingsActivity : AppCompatActivity() {
             }
         }
 
-        binding.tabLayoutToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            configStore.tabBarLayout = if (checkedId == R.id.btnTabFloating) {
-                ConfigStore.TAB_LAYOUT_FLOATING
-            } else {
-                ConfigStore.TAB_LAYOUT_EDGE
-            }
-            setResult(RESULT_OK)
-        }
-
-        binding.tabSurfaceToggleGroup.addOnButtonCheckedListener { _, checkedId, isChecked ->
-            if (!isChecked) return@addOnButtonCheckedListener
-            configStore.tabBarSurface = when (checkedId) {
-                R.id.btnTabTranslucent -> ConfigStore.TAB_SURFACE_TRANSLUCENT
-                R.id.btnTabBlur -> ConfigStore.TAB_SURFACE_BLUR
-                else -> ConfigStore.TAB_SURFACE_SOLID
-            }
-            setResult(RESULT_OK)
+        binding.navbarStyleButton.setOnClickListener {
+            showNavbarStylePicker()
         }
 
         binding.editEndpointsButton.setOnClickListener {
@@ -223,5 +195,36 @@ class SettingsActivity : AppCompatActivity() {
                 .setDuration(180)
                 .start()
         }
+    }
+
+    private fun updateNavbarStyleButtonLabel() {
+        val labelRes = when (configStore.navbarStyle) {
+            ConfigStore.NAV_STYLE_EXPANDING_PILL -> R.string.settings_navbar_expanding_pill
+            ConfigStore.NAV_STYLE_DOCKED_BAR -> R.string.settings_navbar_docked_bar
+            ConfigStore.NAV_STYLE_MINIMAL_GLOW -> R.string.settings_navbar_minimal_glow
+            ConfigStore.NAV_STYLE_TRANSLUCENT_FADE -> R.string.settings_navbar_translucent_fade
+            else -> R.string.settings_navbar_floating_pill
+        }
+        binding.navbarStyleButton.text = getString(labelRes)
+    }
+
+    private fun showNavbarStylePicker() {
+        val labels = arrayOf(
+            "${getString(R.string.settings_navbar_floating_pill)} — ${getString(R.string.settings_navbar_floating_pill_desc)}",
+            "${getString(R.string.settings_navbar_expanding_pill)} — ${getString(R.string.settings_navbar_expanding_pill_desc)}",
+            "${getString(R.string.settings_navbar_docked_bar)} — ${getString(R.string.settings_navbar_docked_bar_desc)}",
+            "${getString(R.string.settings_navbar_minimal_glow)} — ${getString(R.string.settings_navbar_minimal_glow_desc)}",
+            "${getString(R.string.settings_navbar_translucent_fade)} — ${getString(R.string.settings_navbar_translucent_fade_desc)}"
+        )
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.settings_navbar_style)
+            .setSingleChoiceItems(labels, configStore.navbarStyle) { dialog, which ->
+                configStore.navbarStyle = which
+                updateNavbarStyleButtonLabel()
+                setResult(RESULT_OK)
+                dialog.dismiss()
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 }

@@ -7,8 +7,6 @@ import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
-import android.graphics.RenderEffect
-import android.graphics.Shader
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -39,7 +37,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.core.content.ContextCompat
-import androidx.core.graphics.ColorUtils
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -88,7 +85,6 @@ class MainActivity : AppCompatActivity() {
     private var currentNotifFilter: NotifFilter = NotifFilter.ALL
     private var cachedNotifications: List<NotificationItem> = emptyList()
     private var cachedProfileRepos: List<String> = emptyList()
-    private var suppressBottomNavCallback: Boolean = false
 
     private var isUnlocked = false
     private var awaitingExternalResult = false
@@ -267,58 +263,8 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyTabBarStyle() {
         val density = resources.displayMetrics.density
-        val isFloating = configStore.tabBarLayout == ConfigStore.TAB_LAYOUT_FLOATING
-        val surfaceMode = configStore.tabBarSurface
-        val isOverlay = isFloating || surfaceMode != ConfigStore.TAB_SURFACE_SOLID
-
-        val cardParams = binding.bottomNavCard.layoutParams as ConstraintLayout.LayoutParams
-        if (isFloating) {
-            val hMargin = (16 * density).toInt()
-            val bMargin = (10 * density).toInt() + lastBottomInsetPx
-            cardParams.setMargins(hMargin, 0, hMargin, bMargin)
-            binding.bottomNavCard.radius = 28 * density
-            binding.bottomNavCard.cardElevation = 8 * density
-            binding.bottomNav.setPadding(0, 0, 0, 0)
-            binding.bottomNavDivider.visibility = View.GONE
-        } else {
-            cardParams.setMargins(0, 0, 0, 0)
-            binding.bottomNavCard.radius = 0f
-            binding.bottomNavCard.cardElevation = if (surfaceMode == ConfigStore.TAB_SURFACE_SOLID) 0f else 6 * density
-            binding.bottomNav.setPadding(0, 0, 0, lastBottomInsetPx)
-            binding.bottomNavDivider.visibility =
-                if (surfaceMode == ConfigStore.TAB_SURFACE_SOLID) View.VISIBLE else View.GONE
-        }
-        binding.bottomNavCard.layoutParams = cardParams
-
-        val baseSurfaceColor = MaterialColors.getColor(
-            binding.bottomNavCard,
-            com.google.android.material.R.attr.colorSurfaceContainer
-        )
-        val strokeColor = MaterialColors.getColor(
-            binding.bottomNavCard,
-            com.google.android.material.R.attr.colorOutlineVariant
-        )
-
-        when (surfaceMode) {
-            ConfigStore.TAB_SURFACE_TRANSLUCENT -> {
-                binding.bottomNavCard.setCardBackgroundColor(ColorUtils.setAlphaComponent(baseSurfaceColor, 208))
-                binding.bottomNavCard.strokeWidth = (1 * density).toInt()
-                binding.bottomNavCard.strokeColor = ColorUtils.setAlphaComponent(strokeColor, 110)
-                setBlurBackdrop(enabled = false, baseSurfaceColor = baseSurfaceColor)
-            }
-            ConfigStore.TAB_SURFACE_BLUR -> {
-                binding.bottomNavCard.setCardBackgroundColor(ColorUtils.setAlphaComponent(baseSurfaceColor, 172))
-                binding.bottomNavCard.strokeWidth = (1 * density).toInt()
-                binding.bottomNavCard.strokeColor = ColorUtils.setAlphaComponent(strokeColor, 140)
-                setBlurBackdrop(enabled = true, baseSurfaceColor = baseSurfaceColor)
-            }
-            else -> {
-                binding.bottomNavCard.setCardBackgroundColor(baseSurfaceColor)
-                binding.bottomNavCard.strokeWidth = if (isFloating) (1 * density).toInt() else 0
-                binding.bottomNavCard.strokeColor = ColorUtils.setAlphaComponent(strokeColor, 80)
-                setBlurBackdrop(enabled = false, baseSurfaceColor = baseSurfaceColor)
-            }
-        }
+        binding.orbitBottomBar.setStyle(configStore.navbarStyle, lastBottomInsetPx)
+        val isOverlay = binding.orbitBottomBar.isOverlayStyle()
 
         val overlayBottomPad = if (isOverlay) ((86 * density).toInt() + lastBottomInsetPx) else 0
         binding.quickHubView.quickScrollView.setPadding(
@@ -334,7 +280,7 @@ class MainActivity : AppCompatActivity() {
             overlayBottomPad + (6 * density).toInt()
         )
 
-        val targetBottomId = if (isOverlay) ConstraintLayout.LayoutParams.PARENT_ID else R.id.bottomNavCard
+        val targetBottomId = if (isOverlay) ConstraintLayout.LayoutParams.PARENT_ID else R.id.orbitBottomBar
         listOf(
             binding.swipeRefresh,
             binding.quickHubView.root,
@@ -351,22 +297,6 @@ class MainActivity : AppCompatActivity() {
                 lp.bottomToTop = targetBottomId
                 contentView.layoutParams = lp
             }
-        }
-    }
-
-    private fun setBlurBackdrop(enabled: Boolean, baseSurfaceColor: Int) {
-        val backdrop = binding.bottomNavBlurBackdrop
-        if (!enabled) {
-            backdrop.visibility = View.GONE
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                backdrop.setRenderEffect(null)
-            }
-            return
-        }
-        backdrop.visibility = View.VISIBLE
-        backdrop.setBackgroundColor(ColorUtils.setAlphaComponent(baseSurfaceColor, 140))
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            backdrop.setRenderEffect(RenderEffect.createBlurEffect(28f, 28f, Shader.TileMode.CLAMP))
         }
     }
 
@@ -942,13 +872,7 @@ class MainActivity : AppCompatActivity() {
                 it.status == NotificationStatus.QUEUED ||
                 it.status == NotificationStatus.UNREAD
         }
-        if (badgeCount > 0) {
-            val badge = binding.bottomNav.getOrCreateBadge(R.id.nav_center)
-            badge.number = badgeCount
-            badge.isVisible = true
-        } else {
-            binding.bottomNav.removeBadge(R.id.nav_center)
-        }
+        binding.orbitBottomBar.setCenterBadge(badgeCount)
     }
 
     private fun showWebContextMenu(uri: Uri) {
@@ -1033,12 +957,9 @@ class MainActivity : AppCompatActivity() {
 
     // 5-Tab Bottom Navigation
     private fun setupBottomNavigation() {
-        binding.bottomNav.setOnItemSelectedListener { item ->
-            if (suppressBottomNavCallback) return@setOnItemSelectedListener true
-            binding.bottomNav.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-
+        binding.orbitBottomBar.setOnTabSelectedListener { itemId ->
             val config = configStore.getConfig()
-            when (item.itemId) {
+            when (itemId) {
                 R.id.nav_home -> {
                     switchTab(TabPage.HOME_WEB, updateNavSelection = false)
                     config.baseUri()?.let { uri ->
@@ -1127,11 +1048,7 @@ class MainActivity : AppCompatActivity() {
                 TabPage.CENTER -> R.id.nav_center
                 TabPage.PROFILE_WEB -> R.id.nav_profile
             }
-            if (binding.bottomNav.selectedItemId != targetId) {
-                suppressBottomNavCallback = true
-                binding.bottomNav.selectedItemId = targetId
-                suppressBottomNavCallback = false
-            }
+            binding.orbitBottomBar.selectTab(targetId)
         }
     }
 
@@ -1242,8 +1159,7 @@ class MainActivity : AppCompatActivity() {
         binding.swipeRefresh.visibility = View.GONE
         binding.quickHubView.root.visibility = View.GONE
         binding.notificationCenterView.root.visibility = View.GONE
-        binding.bottomNavCard.visibility = View.GONE
-        binding.bottomNavDivider.visibility = View.GONE
+        binding.orbitBottomBar.visibility = View.GONE
         binding.webviewMissingView.root.visibility = View.VISIBLE
         binding.webviewMissingView.openWebViewSettingsButton.setOnClickListener {
             val intent = Intent(Settings.ACTION_MANAGE_ALL_APPLICATIONS_SETTINGS)
@@ -1261,8 +1177,7 @@ class MainActivity : AppCompatActivity() {
         customViewCallback = callback
         binding.fullscreenContainer.addView(view)
         binding.fullscreenContainer.visibility = View.VISIBLE
-        binding.bottomNavCard.visibility = View.GONE
-        binding.bottomNavDivider.visibility = View.GONE
+        binding.orbitBottomBar.visibility = View.GONE
     }
 
     private fun exitFullscreen() {
@@ -1271,7 +1186,7 @@ class MainActivity : AppCompatActivity() {
         customViewCallback?.onCustomViewHidden()
         customViewCallback = null
         binding.fullscreenContainer.visibility = View.GONE
-        binding.bottomNavCard.visibility = View.VISIBLE
+        binding.orbitBottomBar.visibility = View.VISIBLE
         applyTabBarStyle()
     }
 
