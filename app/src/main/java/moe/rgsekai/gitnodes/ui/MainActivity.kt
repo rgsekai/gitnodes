@@ -92,6 +92,7 @@ class MainActivity : AppCompatActivity() {
     private var isWebDrawerOpen = false
     private var lastFailedUrl: String? = null
     private var lastBottomInsetPx: Int = 0
+    private var lastForegroundPollMs: Long = 0L
 
     private val pollHandler = Handler(Looper.getMainLooper())
     private val pollRunnable = object : Runnable {
@@ -198,6 +199,11 @@ class MainActivity : AppCompatActivity() {
             configStore.isLiveWorkflowsEnabled &&
             configStore.isLivePollingEnabled
         ) {
+            val now = System.currentTimeMillis()
+            if (now - lastForegroundPollMs >= 20_000L) {
+                lastForegroundPollMs = now
+                refreshNotificationCenter(showSpinner = false)
+            }
             startLivePollingIfEnabled()
         }
     }
@@ -1315,7 +1321,7 @@ class MainActivity : AppCompatActivity() {
     companion object {
         private const val LIVE_POLL_INTERVAL_MS = 15_000L
         private const val BACKGROUND_TAB_POLL_MS = 45_000L
-        private const val UNAUTH_LIVE_POLL_INTERVAL_MS = 35_000L
-        private const val UNAUTH_BACKGROUND_POLL_INTERVAL_MS = 90_000L
+        private const val UNAUTH_LIVE_POLL_INTERVAL_MS = 25_000L
+        private const val UNAUTH_BACKGROUND_POLL_INTERVAL_MS = 45_000L
     }
 }
