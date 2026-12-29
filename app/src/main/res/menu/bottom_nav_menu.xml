@@ -5,17 +5,13 @@
         android:icon="@drawable/ic_nav_home"
         android:title="@string/nav_home" />
     <item
-        android:id="@+id/nav_repos"
-        android:icon="@drawable/ic_nav_repos"
-        android:title="@string/nav_repos" />
+        android:id="@+id/nav_inbox"
+        android:icon="@drawable/ic_nav_inbox"
+        android:title="@string/nav_inbox" />
     <item
-        android:id="@+id/nav_issues"
-        android:icon="@drawable/ic_nav_issues"
-        android:title="@string/nav_issues" />
-    <item
-        android:id="@+id/nav_notifications"
-        android:icon="@drawable/ic_nav_notifications"
-        android:title="@string/nav_notifications" />
+        android:id="@+id/nav_explore"
+        android:icon="@drawable/ic_nav_explore"
+        android:title="@string/nav_explore" />
     <item
         android:id="@+id/nav_menu"
         android:icon="@drawable/ic_nav_menu"

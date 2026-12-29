@@ -208,6 +208,72 @@ class ConfigStore(context: Context) {
         get() = settingsPrefs.getLong(PREF_LAST_UPDATE_CHECK, 0L)
         set(value) = settingsPrefs.edit().putLong(PREF_LAST_UPDATE_CHECK, value).apply()
 
+    // Custom Home favorites & Notification Center state
+    var favoriteRepos: List<String>
+        get() {
+            val raw = settingsPrefs.getString(PREF_FAVORITE_REPOS, null)
+            if (raw.isNullOrBlank()) {
+                val defaultSlug = getConfig().repoSlug
+                return if (defaultSlug.isNotBlank()) listOf(defaultSlug) else emptyList()
+            }
+            return parseStringList(raw)
+        }
+        set(value) {
+            val sanitized = value.mapNotNull { sanitizeRepoSlug(it)?.takeIf { s -> s.isNotEmpty() } }.distinct()
+            settingsPrefs.edit().putString(PREF_FAVORITE_REPOS, JSONArray(sanitized).toString()).apply()
+        }
+
+    var watchedRepos: List<String>
+        get() {
+            val raw = settingsPrefs.getString(PREF_WATCHED_REPOS, null)
+            if (raw.isNullOrBlank()) {
+                return favoriteRepos
+            }
+            return parseStringList(raw)
+        }
+        set(value) {
+            val sanitized = value.mapNotNull { sanitizeRepoSlug(it)?.takeIf { s -> s.isNotEmpty() } }.distinct()
+            settingsPrefs.edit().putString(PREF_WATCHED_REPOS, JSONArray(sanitized).toString()).apply()
+        }
+
+    var apiToken: String
+        get() = settingsPrefs.getString(PREF_API_TOKEN, "").orEmpty()
+        set(value) = settingsPrefs.edit().putString(PREF_API_TOKEN, value.trim()).apply()
+
+    var isNotificationsMasterEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_NOTIF_MASTER, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_MASTER, value).apply()
+
+    var isLiveWorkflowsEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_NOTIF_LIVE_WORKFLOWS, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_LIVE_WORKFLOWS, value).apply()
+
+    var isOtherNotificationsEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_NOTIF_OTHER, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_OTHER, value).apply()
+
+    var isReleaseAlertsEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_NOTIF_RELEASES, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_RELEASES, value).apply()
+
+    var isLivePollingEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_NOTIF_LIVE_POLLING, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_NOTIF_LIVE_POLLING, value).apply()
+
+    private fun parseStringList(raw: String): List<String> {
+        return try {
+            val arr = JSONArray(raw)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val item = arr.optString(i, "").trim()
+                    if (item.isNotEmpty()) add(item)
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
     companion object {
         private const val PREFS_CONFIG = "gitnodes_config"
         private const val PREFS_SETTINGS = "gitnodes_security"
@@ -229,6 +295,14 @@ class ConfigStore(context: Context) {
         private const val PREF_BIOMETRIC_LOCK = "biometric_lock"
         private const val PREF_AUTO_UPDATE = "auto_update"
         private const val PREF_LAST_UPDATE_CHECK = "last_update_check_ms"
+        private const val PREF_FAVORITE_REPOS = "favorite_repos"
+        private const val PREF_WATCHED_REPOS = "watched_repos"
+        private const val PREF_API_TOKEN = "api_token"
+        private const val PREF_NOTIF_MASTER = "notif_master_enabled"
+        private const val PREF_NOTIF_LIVE_WORKFLOWS = "notif_live_workflows"
+        private const val PREF_NOTIF_OTHER = "notif_other_enabled"
+        private const val PREF_NOTIF_RELEASES = "notif_releases_enabled"
+        private const val PREF_NOTIF_LIVE_POLLING = "notif_live_polling"
 
         private val HOST_REGEX =
             Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$")

@@ -7,8 +7,14 @@ data class NavPaths(
     val home: String = "",
     val repos: String = "repositories",
     val issues: String = "issues",
+    val pullRequests: String = "pulls",
+    val discussions: String = "discussions",
+    val organizations: String = "settings/organizations",
+    val starred: String = "stars",
     val notifications: String = "notifications",
     val newIssue: String = "issues/new",
+    val explore: String = "explore",
+    val search: String = "search",
     val profile: String = "settings/profile"
 ) {
     fun toJsonString(): String {
@@ -16,8 +22,14 @@ data class NavPaths(
             put("home", home)
             put("repos", repos)
             put("issues", issues)
+            put("pullRequests", pullRequests)
+            put("discussions", discussions)
+            put("organizations", organizations)
+            put("starred", starred)
             put("notifications", notifications)
             put("newIssue", newIssue)
+            put("explore", explore)
+            put("search", search)
             put("profile", profile)
         }.toString()
     }
@@ -30,13 +42,20 @@ data class NavPaths(
             if (trimmed.startsWith("{")) {
                 return try {
                     val obj = JSONObject(trimmed)
+                    val d = NavPaths()
                     NavPaths(
-                        home = cleanPath(obj.optString("home", "")),
-                        repos = cleanPath(obj.optString("repos", "repositories")),
-                        issues = cleanPath(obj.optString("issues", "issues")),
-                        notifications = cleanPath(obj.optString("notifications", "notifications")),
-                        newIssue = cleanPath(obj.optString("newIssue", "issues/new")),
-                        profile = cleanPath(obj.optString("profile", "settings/profile"))
+                        home = cleanPath(obj.optString("home", d.home)),
+                        repos = cleanPath(obj.optString("repos", d.repos)),
+                        issues = cleanPath(obj.optString("issues", d.issues)),
+                        pullRequests = cleanPath(obj.optString("pullRequests", d.pullRequests)),
+                        discussions = cleanPath(obj.optString("discussions", d.discussions)),
+                        organizations = cleanPath(obj.optString("organizations", d.organizations)),
+                        starred = cleanPath(obj.optString("starred", d.starred)),
+                        notifications = cleanPath(obj.optString("notifications", d.notifications)),
+                        newIssue = cleanPath(obj.optString("newIssue", d.newIssue)),
+                        explore = cleanPath(obj.optString("explore", d.explore)),
+                        search = cleanPath(obj.optString("search", d.search)),
+                        profile = cleanPath(obj.optString("profile", d.profile))
                     )
                 } catch (_: Exception) {
                     NavPaths()
@@ -123,8 +142,17 @@ data class AppConfig(
         return builder.build()
     }
 
-    fun parseRepoSlug(): Pair<String, String>? {
-        val parts = repoSlug.trim().split("/")
+    fun buildSearchUri(query: String): Uri? {
+        if (!isConfigured()) return null
+        val builder = buildPathUri(navPaths.search)?.buildUpon() ?: return null
+        if (query.isNotBlank()) {
+            builder.appendQueryParameter("q", query.trim())
+        }
+        return builder.build()
+    }
+
+    fun parseRepoSlug(slug: String = repoSlug): Pair<String, String>? {
+        val parts = slug.trim().split("/")
         if (parts.size != 2) return null
         val owner = parts[0].trim()
         val repo = parts[1].trim()
@@ -132,9 +160,9 @@ data class AppConfig(
         return owner to repo
     }
 
-    fun buildRepoUri(): Uri? {
+    fun buildRepoUri(slug: String = repoSlug): Uri? {
         if (!isConfigured()) return null
-        val (owner, repo) = parseRepoSlug() ?: return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
         return Uri.Builder()
             .scheme("https")
             .encodedAuthority(baseHost)
@@ -143,9 +171,9 @@ data class AppConfig(
             .build()
     }
 
-    fun buildReleasesPageUri(): Uri? {
+    fun buildReleasesPageUri(slug: String = repoSlug): Uri? {
         if (!isConfigured()) return null
-        val (owner, repo) = parseRepoSlug() ?: return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
         return Uri.Builder()
             .scheme("https")
             .encodedAuthority(baseHost)
@@ -155,9 +183,21 @@ data class AppConfig(
             .build()
     }
 
-    fun buildLatestReleaseApiUri(): Uri? {
+    fun buildActionsPageUri(slug: String = repoSlug): Uri? {
+        if (!isConfigured()) return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(baseHost)
+            .appendPath(owner)
+            .appendPath(repo)
+            .appendPath("actions")
+            .build()
+    }
+
+    fun buildLatestReleaseApiUri(slug: String = repoSlug): Uri? {
         if (apiHost.isBlank()) return null
-        val (owner, repo) = parseRepoSlug() ?: return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
         return Uri.Builder()
             .scheme("https")
             .encodedAuthority(apiHost)
@@ -166,6 +206,45 @@ data class AppConfig(
             .appendPath(repo)
             .appendPath("releases")
             .appendPath("latest")
+            .build()
+    }
+
+    fun buildWorkflowRunsApiUri(slug: String): Uri? {
+        if (apiHost.isBlank()) return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("repos")
+            .appendPath(owner)
+            .appendPath(repo)
+            .appendPath("actions")
+            .appendPath("runs")
+            .appendQueryParameter("per_page", "12")
+            .build()
+    }
+
+    fun buildRepoEventsApiUri(slug: String): Uri? {
+        if (apiHost.isBlank()) return null
+        val (owner, repo) = parseRepoSlug(slug) ?: return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("repos")
+            .appendPath(owner)
+            .appendPath(repo)
+            .appendPath("events")
+            .appendQueryParameter("per_page", "12")
+            .build()
+    }
+
+    fun buildNotificationsApiUri(): Uri? {
+        if (apiHost.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("notifications")
+            .appendQueryParameter("all", "false")
             .build()
     }
 

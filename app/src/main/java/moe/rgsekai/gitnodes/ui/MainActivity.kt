@@ -7,7 +7,10 @@ import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
@@ -16,6 +19,7 @@ import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
 import android.webkit.WebView
+import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
@@ -26,13 +30,20 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.webkit.WebViewCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import moe.rgsekai.gitnodes.GitNodesApp
 import moe.rgsekai.gitnodes.R
 import moe.rgsekai.gitnodes.config.ConfigStore
 import moe.rgsekai.gitnodes.databinding.ActivityMainBinding
 import moe.rgsekai.gitnodes.downloads.DownloadHandler
+import moe.rgsekai.gitnodes.notifications.FavoritesAdapter
+import moe.rgsekai.gitnodes.notifications.NotificationAdapter
+import moe.rgsekai.gitnodes.notifications.NotificationCategory
+import moe.rgsekai.gitnodes.notifications.NotificationItem
+import moe.rgsekai.gitnodes.notifications.NotificationRepository
 import moe.rgsekai.gitnodes.security.BiometricGate
 import moe.rgsekai.gitnodes.updates.UpdateChecker
 import moe.rgsekai.gitnodes.webview.GitNodesChromeClient
@@ -43,17 +54,43 @@ import kotlin.math.abs
 
 class MainActivity : AppCompatActivity() {
 
+    private enum class ScreenMode { HOME, INBOX, WEB }
+    private enum class NotifFilter { ALL, WORKFLOWS, INBOX, RELEASES }
+
     private lateinit var binding: ActivityMainBinding
     private lateinit var configStore: ConfigStore
+    private lateinit var notificationRepository: NotificationRepository
+    private lateinit var favoritesAdapter: FavoritesAdapter
+    private lateinit var notificationAdapter: NotificationAdapter
 
     private var webView: WebView? = null
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
     private var customView: View? = null
     private var customViewCallback: WebChromeClient.CustomViewCallback? = null
 
+    private var currentMode: ScreenMode = ScreenMode.HOME
+    private var currentNotifFilter: NotifFilter = NotifFilter.ALL
+    private var cachedNotifications: List<NotificationItem> = emptyList()
+    private var webViewInitializedUrl: Boolean = false
+    private var suppressBottomNavCallback: Boolean = false
+
     private var isUnlocked = false
     private var awaitingExternalResult = false
     private var lastFailedUrl: String? = null
+
+    private val pollHandler = Handler(Looper.getMainLooper())
+    private val pollRunnable = object : Runnable {
+        override fun run() {
+            if (currentMode == ScreenMode.INBOX &&
+                configStore.isNotificationsMasterEnabled &&
+                configStore.isLiveWorkflowsEnabled &&
+                configStore.isLivePollingEnabled
+            ) {
+                refreshNotificationCenter(showSpinner = false)
+                pollHandler.postDelayed(this, LIVE_POLL_INTERVAL_MS)
+            }
+        }
+    }
 
     private val fileChooserLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
@@ -69,15 +106,19 @@ class MainActivity : AppCompatActivity() {
     private val settingsLauncher =
         registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
             awaitingExternalResult = false
-            val wv = webView ?: return@registerForActivityResult
             val config = configStore.getConfig()
             if (!config.isConfigured()) {
                 launchSetup()
                 return@registerForActivityResult
             }
-            WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode)
-            if (result.resultCode == RESULT_OK) {
-                wv.reload()
+            syncDesktopChip()
+            syncNotificationToggles()
+            refreshFavoritesList()
+            webView?.let { wv ->
+                WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode)
+                if (result.resultCode == RESULT_OK && webViewInitializedUrl) {
+                    wv.reload()
+                }
             }
         }
 
@@ -95,6 +136,7 @@ class MainActivity : AppCompatActivity() {
             return
         }
 
+        notificationRepository = NotificationRepository(this, configStore)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -107,15 +149,17 @@ class MainActivity : AppCompatActivity() {
         }
 
         setupSwipeRefresh()
+        setupCustomHome()
+        setupNotificationCenter()
         setupBottomNavigation()
         setupOfflineView()
         requestNotificationPermissionIfNeeded()
 
-        if (savedInstanceState == null) {
-            val initialUri = extractIntentUri(intent) ?: config.baseUri()
-            if (initialUri != null) {
-                webView?.loadUrl(initialUri.toString())
-            }
+        val incomingUri = extractIntentUri(intent)
+        if (incomingUri != null) {
+            openUriInWebView(incomingUri)
+        } else {
+            switchMode(ScreenMode.HOME, updateNavSelection = true)
         }
 
         UpdateChecker.checkIfDue(this, configStore) { update ->
@@ -133,10 +177,14 @@ class MainActivity : AppCompatActivity() {
                 onFailure = { finishAffinity() }
             )
         }
+        if (currentMode == ScreenMode.INBOX) {
+            startLivePollingIfEnabled()
+        }
     }
 
     override fun onPause() {
         super.onPause()
+        stopLivePolling()
         CookieManager.getInstance().flush()
         webView?.onPause()
     }
@@ -154,8 +202,7 @@ class MainActivity : AppCompatActivity() {
         val uri = extractIntentUri(intent) ?: return
         val config = configStore.getConfig()
         if (UrlRouter.shouldLoadInWebView(uri, config, configStore.isOpenDocsInApp)) {
-            hideOfflineView()
-            webView?.loadUrl(uri.toString())
+            openUriInWebView(uri)
         } else {
             UrlRouter.openExternal(this, uri, configStore.isExternalCustomTab)
         }
@@ -167,6 +214,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        stopLivePolling()
         webView?.let { wv ->
             (wv.parent as? ViewGroup)?.removeView(wv)
             wv.stopLoading()
@@ -202,14 +250,22 @@ class MainActivity : AppCompatActivity() {
                     exitFullscreen()
                     return
                 }
-                val wv = webView
-                if (wv != null && wv.canGoBack()) {
-                    hideOfflineView()
-                    wv.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
+                if (currentMode == ScreenMode.WEB) {
+                    val wv = webView
+                    if (wv != null && wv.canGoBack()) {
+                        hideOfflineView()
+                        wv.goBack()
+                        return
+                    }
+                    switchMode(ScreenMode.HOME, updateNavSelection = true)
+                    return
                 }
+                if (currentMode == ScreenMode.INBOX) {
+                    switchMode(ScreenMode.HOME, updateNavSelection = true)
+                    return
+                }
+                isEnabled = false
+                onBackPressedDispatcher.onBackPressed()
             }
         })
     }
@@ -240,7 +296,9 @@ class MainActivity : AppCompatActivity() {
             onPageStarted = { url ->
                 lastFailedUrl = url
                 hideOfflineView()
-                binding.progressBar.visibility = View.VISIBLE
+                if (currentMode == ScreenMode.WEB) {
+                    binding.progressBar.visibility = View.VISIBLE
+                }
             },
             onPageFinished = {
                 binding.progressBar.visibility = View.GONE
@@ -249,7 +307,9 @@ class MainActivity : AppCompatActivity() {
             onMainFrameError = {
                 binding.progressBar.visibility = View.GONE
                 binding.swipeRefresh.isRefreshing = false
-                showOfflineView()
+                if (currentMode == ScreenMode.WEB) {
+                    showOfflineView()
+                }
             },
             onSslErrorBlocked = {
                 Toast.makeText(this, R.string.ssl_error_blocked, Toast.LENGTH_LONG).show()
@@ -316,6 +376,7 @@ class MainActivity : AppCompatActivity() {
 
         if (savedInstanceState != null) {
             wv.restoreState(savedInstanceState)
+            webViewInitializedUrl = !wv.url.isNullOrBlank()
         }
 
         binding.webViewContainer.addView(wv)
@@ -333,34 +394,417 @@ class MainActivity : AppCompatActivity() {
             if (wv != null && !wv.url.isNullOrBlank()) {
                 wv.reload()
             } else {
-                configStore.getConfig().baseUri()?.let { wv?.loadUrl(it.toString()) }
+                configStore.getConfig().baseUri()?.let {
+                    webViewInitializedUrl = true
+                    wv?.loadUrl(it.toString())
+                }
                 binding.swipeRefresh.isRefreshing = false
             }
         }
     }
 
+    private fun setupCustomHome() {
+        val home = binding.customHomeView
+        syncDesktopChip()
+
+        home.homeDesktopChip.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            toggleDesktopMode()
+        }
+
+        home.homeSearchButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showSearchDialog()
+        }
+
+        home.homeRefreshButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            refreshFavoritesList()
+            if (webViewInitializedUrl) {
+                webView?.reload()
+            }
+            Toast.makeText(this, R.string.menu_refresh, Toast.LENGTH_SHORT).show()
+        }
+
+        home.homeQuickAddButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showQuickCreateDialog()
+        }
+
+        val openWorkPath: (View, String) -> Unit = { view, path ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            configStore.getConfig().buildPathUri(path)?.let { openUriInWebView(it) }
+        }
+
+        home.rowWorkIssues.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.issues)
+        }
+        home.rowWorkPrs.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.pullRequests)
+        }
+        home.rowWorkDiscussions.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.discussions)
+        }
+        home.rowWorkRepos.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.repos)
+        }
+        home.rowWorkOrgs.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.organizations)
+        }
+        home.rowWorkStarred.setOnClickListener {
+            openWorkPath(it, configStore.getConfig().navPaths.starred)
+        }
+
+        favoritesAdapter = FavoritesAdapter(
+            onRepoClick = { slug ->
+                configStore.getConfig().buildRepoUri(slug)?.let { openUriInWebView(it) }
+            },
+            onRemoveClick = { slug ->
+                configStore.favoriteRepos = configStore.favoriteRepos.filterNot { it == slug }
+                refreshFavoritesList()
+            }
+        )
+
+        home.favoritesRecycler.layoutManager = LinearLayoutManager(this)
+        home.favoritesRecycler.adapter = favoritesAdapter
+        home.addFavoriteButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showAddFavoriteDialog()
+        }
+
+        refreshFavoritesList()
+    }
+
+    private fun refreshFavoritesList() {
+        val favs = configStore.favoriteRepos
+        favoritesAdapter.submitList(favs)
+        binding.customHomeView.favoritesEmptyText.visibility =
+            if (favs.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun syncDesktopChip() {
+        val enabled = configStore.isDesktopMode
+        binding.customHomeView.homeDesktopChip.isChecked = enabled
+        binding.customHomeView.homeDesktopChip.text = getString(
+            if (enabled) R.string.home_desktop_on else R.string.home_desktop_off
+        )
+    }
+
+    private fun toggleDesktopMode() {
+        val nextMode = !configStore.isDesktopMode
+        configStore.isDesktopMode = nextMode
+        syncDesktopChip()
+        webView?.let { wv ->
+            WebViewConfigurator.applyUserAgent(this, wv.settings, nextMode)
+            if (webViewInitializedUrl) {
+                wv.reload()
+            }
+        }
+    }
+
+    private fun setupNotificationCenter() {
+        val nc = binding.notificationCenterView
+
+        notificationAdapter = NotificationAdapter { item ->
+            val target = item.targetUri
+            if (target != null) {
+                openUriInWebView(target)
+            }
+        }
+        nc.notificationsRecycler.layoutManager = LinearLayoutManager(this)
+        nc.notificationsRecycler.adapter = notificationAdapter
+
+        nc.notifSwipeRefresh.setOnRefreshListener {
+            refreshNotificationCenter(showSpinner = true)
+        }
+        nc.notifRefreshButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            refreshNotificationCenter(showSpinner = true)
+        }
+        nc.notifConfigureButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            showNotificationConfigDialog()
+        }
+
+        syncNotificationToggles()
+
+        nc.toggleMasterAlerts.setOnCheckedChangeListener { view, isChecked ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            configStore.isNotificationsMasterEnabled = isChecked
+            syncNotificationToggles()
+            refreshNotificationCenter(showSpinner = true)
+        }
+        nc.toggleLiveWorkflows.setOnCheckedChangeListener { view, isChecked ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            configStore.isLiveWorkflowsEnabled = isChecked
+            refreshNotificationCenter(showSpinner = true)
+            if (isChecked) startLivePollingIfEnabled() else stopLivePolling()
+        }
+        nc.toggleOtherAlerts.setOnCheckedChangeListener { view, isChecked ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            configStore.isOtherNotificationsEnabled = isChecked
+            refreshNotificationCenter(showSpinner = true)
+        }
+        nc.toggleReleases.setOnCheckedChangeListener { view, isChecked ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            configStore.isReleaseAlertsEnabled = isChecked
+            refreshNotificationCenter(showSpinner = true)
+        }
+        nc.toggleLivePoll.setOnCheckedChangeListener { view, isChecked ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            configStore.isLivePollingEnabled = isChecked
+            if (isChecked) startLivePollingIfEnabled() else stopLivePolling()
+        }
+
+        nc.notifFilterGroup.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: R.id.filterAll
+            currentNotifFilter = when (checkedId) {
+                R.id.filterWorkflows -> NotifFilter.WORKFLOWS
+                R.id.filterInbox -> NotifFilter.INBOX
+                R.id.filterReleases -> NotifFilter.RELEASES
+                else -> NotifFilter.ALL
+            }
+            applyNotificationFilter()
+        }
+    }
+
+    private fun syncNotificationToggles() {
+        val nc = binding.notificationCenterView
+        val master = configStore.isNotificationsMasterEnabled
+        nc.toggleMasterAlerts.isChecked = master
+        nc.toggleLiveWorkflows.isChecked = configStore.isLiveWorkflowsEnabled
+        nc.toggleOtherAlerts.isChecked = configStore.isOtherNotificationsEnabled
+        nc.toggleReleases.isChecked = configStore.isReleaseAlertsEnabled
+        nc.toggleLivePoll.isChecked = configStore.isLivePollingEnabled
+
+        nc.toggleLiveWorkflows.isEnabled = master
+        nc.toggleOtherAlerts.isEnabled = master
+        nc.toggleReleases.isEnabled = master
+        nc.toggleLivePoll.isEnabled = master
+    }
+
+    private fun refreshNotificationCenter(showSpinner: Boolean) {
+        val nc = binding.notificationCenterView
+        if (showSpinner) {
+            nc.notifSwipeRefresh.isRefreshing = true
+        }
+        notificationRepository.fetchAll { result ->
+            nc.notifSwipeRefresh.isRefreshing = false
+            cachedNotifications = result.items
+            applyNotificationFilter(apiConfigured = result.apiConfigured)
+        }
+    }
+
+    private fun applyNotificationFilter(apiConfigured: Boolean = configStore.getConfig().apiHost.isNotBlank()) {
+        val nc = binding.notificationCenterView
+        val filtered = when (currentNotifFilter) {
+            NotifFilter.ALL -> cachedNotifications
+            NotifFilter.WORKFLOWS -> cachedNotifications.filter { it.category == NotificationCategory.WORKFLOW }
+            NotifFilter.INBOX -> cachedNotifications.filter {
+                it.category == NotificationCategory.INBOX || it.category == NotificationCategory.EVENT
+            }
+            NotifFilter.RELEASES -> cachedNotifications.filter { it.category == NotificationCategory.RELEASE }
+        }
+        notificationAdapter.submitList(filtered)
+
+        if (filtered.isEmpty()) {
+            nc.notifEmptyText.visibility = View.VISIBLE
+            nc.notifEmptyText.text = when {
+                !configStore.isNotificationsMasterEnabled -> getString(R.string.notif_empty_disabled)
+                !apiConfigured -> getString(R.string.notif_empty_unconfigured)
+                else -> getString(R.string.notif_empty_none)
+            }
+        } else {
+            nc.notifEmptyText.visibility = View.GONE
+        }
+    }
+
+    private fun startLivePollingIfEnabled() {
+        stopLivePolling()
+        if (currentMode == ScreenMode.INBOX &&
+            configStore.isNotificationsMasterEnabled &&
+            configStore.isLiveWorkflowsEnabled &&
+            configStore.isLivePollingEnabled
+        ) {
+            pollHandler.postDelayed(pollRunnable, LIVE_POLL_INTERVAL_MS)
+        }
+    }
+
+    private fun stopLivePolling() {
+        pollHandler.removeCallbacks(pollRunnable)
+    }
+
     private fun setupBottomNavigation() {
         binding.bottomNav.setOnItemSelectedListener { item ->
-            val config = configStore.getConfig()
-            val targetPath = when (item.itemId) {
-                R.id.nav_home -> config.navPaths.home
-                R.id.nav_repos -> config.navPaths.repos
-                R.id.nav_issues -> config.navPaths.issues
-                R.id.nav_notifications -> config.navPaths.notifications
+            if (suppressBottomNavCallback) return@setOnItemSelectedListener true
+            binding.bottomNav.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+
+            when (item.itemId) {
+                R.id.nav_home -> {
+                    switchMode(ScreenMode.HOME, updateNavSelection = false)
+                    true
+                }
+                R.id.nav_inbox -> {
+                    switchMode(ScreenMode.INBOX, updateNavSelection = false)
+                    true
+                }
+                R.id.nav_explore -> {
+                    switchMode(ScreenMode.WEB, updateNavSelection = false)
+                    if (!webViewInitializedUrl) {
+                        val config = configStore.getConfig()
+                        val uri = config.buildPathUri(config.navPaths.explore) ?: config.baseUri()
+                        if (uri != null) {
+                            webViewInitializedUrl = true
+                            webView?.loadUrl(uri.toString())
+                        }
+                    }
+                    true
+                }
                 R.id.nav_menu -> {
                     showMenuSheet()
-                    return@setOnItemSelectedListener false
+                    false
                 }
-                else -> return@setOnItemSelectedListener false
+                else -> false
             }
-
-            val uri = config.buildPathUri(targetPath)
-            if (uri != null) {
-                hideOfflineView()
-                webView?.loadUrl(uri.toString())
-            }
-            true
         }
+    }
+
+    private fun switchMode(mode: ScreenMode, updateNavSelection: Boolean) {
+        currentMode = mode
+        binding.customHomeView.root.visibility = if (mode == ScreenMode.HOME) View.VISIBLE else View.GONE
+        binding.notificationCenterView.root.visibility = if (mode == ScreenMode.INBOX) View.VISIBLE else View.GONE
+        binding.swipeRefresh.visibility = if (mode == ScreenMode.WEB) View.VISIBLE else View.GONE
+
+        if (mode != ScreenMode.WEB) {
+            binding.progressBar.visibility = View.GONE
+            binding.offlineView.root.visibility = View.GONE
+        }
+
+        if (mode == ScreenMode.INBOX) {
+            refreshNotificationCenter(showSpinner = cachedNotifications.isEmpty())
+            startLivePollingIfEnabled()
+        } else {
+            stopLivePolling()
+        }
+
+        if (updateNavSelection) {
+            val targetId = when (mode) {
+                ScreenMode.HOME -> R.id.nav_home
+                ScreenMode.INBOX -> R.id.nav_inbox
+                ScreenMode.WEB -> R.id.nav_explore
+            }
+            if (binding.bottomNav.selectedItemId != targetId) {
+                suppressBottomNavCallback = true
+                binding.bottomNav.selectedItemId = targetId
+                suppressBottomNavCallback = false
+            }
+        }
+    }
+
+    private fun openUriInWebView(uri: Uri) {
+        hideOfflineView()
+        webViewInitializedUrl = true
+        switchMode(ScreenMode.WEB, updateNavSelection = true)
+        webView?.loadUrl(uri.toString())
+    }
+
+    private fun showSearchDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.home_search_hint)
+            setSingleLine(true)
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.home_search_hint)
+            .setView(container)
+            .setPositiveButton(android.R.string.search_go) { _, _ ->
+                val query = input.text?.toString().orEmpty()
+                configStore.getConfig().buildSearchUri(query)?.let { openUriInWebView(it) }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showQuickCreateDialog() {
+        val config = configStore.getConfig()
+        val options = arrayOf(
+            getString(R.string.home_quick_new_issue),
+            getString(R.string.home_quick_open_web_home),
+            getString(R.string.home_add_favorite_title)
+        )
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.home_quick_create_title)
+            .setItems(options) { _, which ->
+                when (which) {
+                    0 -> config.buildPathUri(config.navPaths.newIssue)?.let { openUriInWebView(it) }
+                    1 -> config.baseUri()?.let { openUriInWebView(it) }
+                    2 -> showAddFavoriteDialog()
+                }
+            }
+            .show()
+    }
+
+    private fun showAddFavoriteDialog() {
+        val input = EditText(this).apply {
+            hint = getString(R.string.home_add_favorite_hint)
+            setSingleLine(true)
+        }
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val container = LinearLayout(this).apply {
+            setPadding(pad, pad / 2, pad, 0)
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.home_add_favorite_title)
+            .setView(container)
+            .setPositiveButton(R.string.add) { _, _ ->
+                val slug = ConfigStore.sanitizeRepoSlug(input.text?.toString())
+                if (slug.isNullOrBlank()) {
+                    Toast.makeText(this, R.string.setup_invalid_slug, Toast.LENGTH_SHORT).show()
+                } else {
+                    configStore.favoriteRepos = (configStore.favoriteRepos + slug).distinct()
+                    refreshFavoritesList()
+                }
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
+    }
+
+    private fun showNotificationConfigDialog() {
+        val pad = (20 * resources.displayMetrics.density).toInt()
+        val watchedInput = EditText(this).apply {
+            hint = getString(R.string.notif_watched_repos_hint)
+            setText(configStore.watchedRepos.joinToString(", "))
+        }
+        val tokenInput = EditText(this).apply {
+            hint = getString(R.string.notif_api_token_hint)
+            setText(configStore.apiToken)
+            setSingleLine(true)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad, pad / 2, pad, 0)
+            addView(watchedInput)
+            addView(tokenInput)
+        }
+
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.notif_config_title)
+            .setView(container)
+            .setPositiveButton(R.string.save) { _, _ ->
+                val repos = watchedInput.text?.toString().orEmpty()
+                    .split(",")
+                    .mapNotNull { ConfigStore.sanitizeRepoSlug(it)?.takeIf { s -> s.isNotEmpty() } }
+                configStore.watchedRepos = repos
+                configStore.apiToken = tokenInput.text?.toString().orEmpty()
+                refreshNotificationCenter(showSpinner = true)
+            }
+            .setNegativeButton(R.string.cancel, null)
+            .show()
     }
 
     private fun setupOfflineView() {
@@ -375,18 +819,24 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showOfflineView() {
-        binding.offlineView.root.visibility = View.VISIBLE
-        binding.swipeRefresh.visibility = View.INVISIBLE
+        if (currentMode == ScreenMode.WEB) {
+            binding.offlineView.root.visibility = View.VISIBLE
+            binding.swipeRefresh.visibility = View.INVISIBLE
+        }
     }
 
     private fun hideOfflineView() {
         binding.offlineView.root.visibility = View.GONE
-        binding.swipeRefresh.visibility = View.VISIBLE
+        if (currentMode == ScreenMode.WEB) {
+            binding.swipeRefresh.visibility = View.VISIBLE
+        }
     }
 
     private fun showWebViewMissing() {
         binding.progressBar.visibility = View.GONE
         binding.swipeRefresh.visibility = View.GONE
+        binding.customHomeView.root.visibility = View.GONE
+        binding.notificationCenterView.root.visibility = View.GONE
         binding.bottomNav.visibility = View.GONE
         binding.webviewMissingView.root.visibility = View.VISIBLE
         binding.webviewMissingView.openWebViewSettingsButton.setOnClickListener {
@@ -434,7 +884,8 @@ class MainActivity : AppCompatActivity() {
                 val vPad = (14 * resources.displayMetrics.density).toInt()
                 val hPad = (8 * resources.displayMetrics.density).toInt()
                 setPadding(hPad, vPad, hPad, vPad)
-                setOnClickListener {
+                setOnClickListener { view ->
+                    view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                     dialog.dismiss()
                     action()
                 }
@@ -443,10 +894,10 @@ class MainActivity : AppCompatActivity() {
         }
 
         addMenuItem(getString(R.string.menu_open_profile)) {
-            config.buildPathUri(config.navPaths.profile)?.let { uri ->
-                hideOfflineView()
-                webView?.loadUrl(uri.toString())
-            }
+            config.buildPathUri(config.navPaths.profile)?.let { openUriInWebView(it) }
+        }
+        addMenuItem(getString(R.string.home_quick_open_web_home)) {
+            config.baseUri()?.let { openUriInWebView(it) }
         }
         addMenuItem(getString(R.string.menu_endpoint_config)) {
             awaitingExternalResult = true
@@ -462,15 +913,14 @@ class MainActivity : AppCompatActivity() {
             getString(R.string.menu_desktop_mode)
         }
         addMenuItem(desktopLabel) {
-            val nextMode = !configStore.isDesktopMode
-            configStore.isDesktopMode = nextMode
-            webView?.let { wv ->
-                WebViewConfigurator.applyUserAgent(this, wv.settings, nextMode)
-                wv.reload()
-            }
+            toggleDesktopMode()
         }
         addMenuItem(getString(R.string.menu_refresh)) {
-            webView?.reload()
+            if (currentMode == ScreenMode.INBOX) {
+                refreshNotificationCenter(showSpinner = true)
+            } else {
+                webView?.reload()
+            }
         }
         addMenuItem(getString(R.string.menu_share_url)) {
             val currentUrl = webView?.url
@@ -523,5 +973,9 @@ class MainActivity : AppCompatActivity() {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             }
         }
+    }
+
+    companion object {
+        private const val LIVE_POLL_INTERVAL_MS = 20_000L
     }
 }

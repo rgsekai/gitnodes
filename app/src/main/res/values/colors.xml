@@ -18,4 +18,18 @@
     <color name="gn_launcher_bg">#11161D</color>
     <color name="gn_launcher_node">#58A6FF</color>
     <color name="gn_launcher_edge">#E6EDF3</color>
+
+    <!-- Custom Home icon badge colors -->
+    <color name="gn_badge_green">#2DA44E</color>
+    <color name="gn_badge_blue">#1F6FEB</color>
+    <color name="gn_badge_purple">#8250DF</color>
+    <color name="gn_badge_slate">#3B434E</color>
+    <color name="gn_badge_orange">#E16F24</color>
+    <color name="gn_badge_gold">#D4A72C</color>
+
+    <!-- Notification status colors -->
+    <color name="gn_status_live">#D29922</color>
+    <color name="gn_status_queued">#8B949E</color>
+    <color name="gn_status_success">#2EA043</color>
+    <color name="gn_status_failure">#F85149</color>
 </resources>

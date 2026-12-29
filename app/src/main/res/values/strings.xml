@@ -4,10 +4,62 @@
 
     <!-- Bottom navigation -->
     <string name="nav_home">Home</string>
+    <string name="nav_inbox">Inbox</string>
+    <string name="nav_explore">Explore</string>
     <string name="nav_repos">Repos</string>
     <string name="nav_issues">Issues</string>
     <string name="nav_notifications">Alerts</string>
     <string name="nav_menu">Menu</string>
+
+    <!-- Custom Home -->
+    <string name="home_title">Home</string>
+    <string name="home_my_work">My Work</string>
+    <string name="home_work_issues">Issues</string>
+    <string name="home_work_prs">Pull Requests</string>
+    <string name="home_work_discussions">Discussions</string>
+    <string name="home_work_top_repos">Top Repositories</string>
+    <string name="home_work_orgs">Organizations</string>
+    <string name="home_work_starred">Starred</string>
+    <string name="home_favorites">Favorites</string>
+    <string name="home_add_favorite">Add</string>
+    <string name="home_favorites_empty">Tap + Add to pin your favorite owner/repo shortcuts.</string>
+    <string name="home_desktop_on">Desktop</string>
+    <string name="home_desktop_off">Mobile</string>
+    <string name="home_search_hint">Search repositories, issues, users…</string>
+    <string name="home_quick_create_title">Quick Create</string>
+    <string name="home_quick_new_issue">New Issue</string>
+    <string name="home_quick_open_web_home">Open Web Home</string>
+    <string name="home_add_favorite_title">Add Favorite Repository</string>
+    <string name="home_add_favorite_hint">owner/repo</string>
+    <string name="add">Add</string>
+
+    <!-- Notification Center -->
+    <string name="notif_center_title">Notification Center</string>
+    <string name="notif_configure_btn">Configure</string>
+    <string name="notif_toggle_master">Master Alerts</string>
+    <string name="notif_toggle_workflows">Live Workflows</string>
+    <string name="notif_toggle_other">Issues, PRs &amp; Events</string>
+    <string name="notif_toggle_releases">Releases</string>
+    <string name="notif_toggle_live_poll">Live Auto-Refresh (20s)</string>
+    <string name="notif_filter_all">All</string>
+    <string name="notif_filter_workflows">Workflows</string>
+    <string name="notif_filter_inbox">Inbox &amp; Events</string>
+    <string name="notif_filter_releases">Releases</string>
+    <string name="notif_chip_workflow">Workflow</string>
+    <string name="notif_chip_inbox">Inbox</string>
+    <string name="notif_chip_event">Event</string>
+    <string name="notif_chip_release">Release</string>
+    <string name="notif_empty_disabled">Notification Center is turned off. Enable Master Alerts above.</string>
+    <string name="notif_empty_unconfigured">Set API Host &amp; Watched Repos (owner/repo) to stream live workflows and notifications.</string>
+    <string name="notif_empty_none">No notifications or workflow runs found.</string>
+    <string name="notif_config_title">Notification Center Config</string>
+    <string name="notif_watched_repos_hint">Watched Repos (comma-separated owner/repo)</string>
+    <string name="notif_api_token_hint">Optional Personal Access Token (for private inbox/workflows)</string>
+    <string name="notif_channel_name">GitNodes Live &amp; Alerts</string>
+    <string name="notif_channel_desc">Live workflow completions and repository notifications</string>
+    <string name="notif_workflow_succeeded">Workflow succeeded on %1$s</string>
+    <string name="notif_workflow_finished">Workflow %1$s on %2$s</string>
+    <string name="save">Save</string>
 
     <!-- Dynamic shortcuts -->
     <string name="shortcut_notifications_short">Alerts</string>

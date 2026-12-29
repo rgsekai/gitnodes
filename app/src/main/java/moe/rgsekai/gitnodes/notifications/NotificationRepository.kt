@@ -1,0 +1,404 @@
+package moe.rgsekai.gitnodes.notifications
+
+import android.Manifest
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.content.Context
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Build
+import android.os.Handler
+import android.os.Looper
+import androidx.core.app.NotificationCompat
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
+import moe.rgsekai.gitnodes.BuildConfig
+import moe.rgsekai.gitnodes.R
+import moe.rgsekai.gitnodes.config.AppConfig
+import moe.rgsekai.gitnodes.config.ConfigStore
+import moe.rgsekai.gitnodes.ui.MainActivity
+import moe.rgsekai.gitnodes.webview.UrlRouter
+import org.json.JSONArray
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.Executors
+
+data class NotificationFeedResult(
+    val items: List<NotificationItem>,
+    val hasActiveWorkflows: Boolean,
+    val apiConfigured: Boolean,
+    val errorMessage: String? = null
+)
+
+class NotificationRepository(
+    private val context: Context,
+    private val configStore: ConfigStore
+) {
+    private val executor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val knownWorkflowStates = ConcurrentHashMap<String, String>()
+
+    init {
+        ensureNotificationChannel()
+    }
+
+    fun fetchAll(callback: (NotificationFeedResult) -> Unit) {
+        if (!configStore.isNotificationsMasterEnabled) {
+            mainHandler.post {
+                callback(
+                    NotificationFeedResult(
+                        items = emptyList(),
+                        hasActiveWorkflows = false,
+                        apiConfigured = true
+                    )
+                )
+            }
+            return
+        }
+
+        val config = configStore.getConfig()
+        if (config.apiHost.isBlank()) {
+            mainHandler.post {
+                callback(
+                    NotificationFeedResult(
+                        items = emptyList(),
+                        hasActiveWorkflows = false,
+                        apiConfigured = false
+                    )
+                )
+            }
+            return
+        }
+
+        executor.execute {
+            val collected = mutableListOf<NotificationItem>()
+            var hasActive = false
+            val token = configStore.apiToken
+            val repos = (configStore.watchedRepos + configStore.favoriteRepos)
+                .distinct()
+                .ifEmpty { listOfNotNull(config.repoSlug.takeIf { it.isNotBlank() }) }
+
+            if (configStore.isLiveWorkflowsEnabled) {
+                for (slug in repos) {
+                    val runs = fetchWorkflowRuns(config, slug, token)
+                    for (item in runs) {
+                        if (item.status == NotificationStatus.IN_PROGRESS || item.status == NotificationStatus.QUEUED) {
+                            hasActive = true
+                        }
+                        collected.add(item)
+                    }
+                }
+            }
+
+            if (configStore.isOtherNotificationsEnabled) {
+                if (token.isNotBlank()) {
+                    collected.addAll(fetchInboxNotifications(config, token))
+                }
+                for (slug in repos.take(5)) {
+                    collected.addAll(fetchRepoEvents(config, slug, token))
+                }
+            }
+
+            if (configStore.isReleaseAlertsEnabled) {
+                for (slug in repos.take(5)) {
+                    fetchLatestRelease(config, slug, token)?.let { collected.add(it) }
+                }
+            }
+
+            val sorted = collected
+                .distinctBy { it.id }
+                .sortedByDescending { it.timestamp }
+
+            mainHandler.post {
+                callback(
+                    NotificationFeedResult(
+                        items = sorted,
+                        hasActiveWorkflows = hasActive,
+                        apiConfigured = true
+                    )
+                )
+            }
+        }
+    }
+
+    private fun fetchWorkflowRuns(
+        config: AppConfig,
+        slug: String,
+        token: String
+    ): List<NotificationItem> {
+        val apiUri = config.buildWorkflowRunsApiUri(slug) ?: return emptyList()
+        val body = httpGet(apiUri, token) ?: return emptyList()
+        return try {
+            val root = JSONObject(body)
+            val runs = root.optJSONArray("workflow_runs") ?: return emptyList()
+            buildList {
+                for (i in 0 until runs.length()) {
+                    val run = runs.optJSONObject(i) ?: continue
+                    val id = run.optLong("id", 0L).toString()
+                    val name = run.optString("name", "Workflow").ifBlank { "Workflow" }
+                    val branch = run.optString("head_branch", "")
+                    val rawStatus = run.optString("status", "")
+                    val conclusion = run.optString("conclusion", "")
+                    val updatedAt = run.optString("updated_at", "")
+                    val htmlUrl = run.optString("html_url", "")
+                    val targetUri = parseSafeUri(htmlUrl) ?: config.buildActionsPageUri(slug)
+
+                    val mappedStatus = when {
+                        rawStatus == "in_progress" -> NotificationStatus.IN_PROGRESS
+                        rawStatus == "queued" || rawStatus == "waiting" || rawStatus == "pending" ->
+                            NotificationStatus.QUEUED
+                        conclusion == "success" -> NotificationStatus.SUCCESS
+                        conclusion == "failure" || conclusion == "timed_out" || conclusion == "cancelled" ->
+                            NotificationStatus.FAILURE
+                        else -> NotificationStatus.INFO
+                    }
+
+                    val stateKey = "$slug:$id"
+                    val previousState = knownWorkflowStates.put(stateKey, "$rawStatus:$conclusion")
+                    if (previousState != null &&
+                        (previousState.startsWith("in_progress") || previousState.startsWith("queued")) &&
+                        rawStatus == "completed"
+                    ) {
+                        postLocalNotification(
+                            id = stateKey.hashCode(),
+                            title = "$slug • $name",
+                            body = if (conclusion == "success") {
+                                context.getString(R.string.notif_workflow_succeeded, branch)
+                            } else {
+                                context.getString(R.string.notif_workflow_finished, conclusion.ifBlank { rawStatus }, branch)
+                            },
+                            targetUri = targetUri
+                        )
+                    }
+
+                    val statusLabel = when (mappedStatus) {
+                        NotificationStatus.IN_PROGRESS -> "LIVE"
+                        NotificationStatus.QUEUED -> "QUEUED"
+                        NotificationStatus.SUCCESS -> "PASSED"
+                        NotificationStatus.FAILURE -> conclusion.uppercase().ifBlank { "FAILED" }
+                        else -> rawStatus.uppercase()
+                    }
+
+                    add(
+                        NotificationItem(
+                            id = "wf_$stateKey",
+                            category = NotificationCategory.WORKFLOW,
+                            status = mappedStatus,
+                            title = name,
+                            subtitle = "$statusLabel • $slug" + if (branch.isNotBlank()) " ($branch)" else "",
+                            repoSlug = slug,
+                            timestamp = updatedAt,
+                            targetUri = targetUri
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchInboxNotifications(config: AppConfig, token: String): List<NotificationItem> {
+        val apiUri = config.buildNotificationsApiUri() ?: return emptyList()
+        val body = httpGet(apiUri, token) ?: return emptyList()
+        return try {
+            val arr = JSONArray(body)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    val id = obj.optString("id", i.toString())
+                    val unread = obj.optBoolean("unread", false)
+                    val reason = obj.optString("reason", "notification")
+                    val updatedAt = obj.optString("updated_at", "")
+                    val subject = obj.optJSONObject("subject")
+                    val title = subject?.optString("title", "Notification").orEmpty()
+                    val type = subject?.optString("type", "").orEmpty()
+                    val repo = obj.optJSONObject("repository")?.optString("full_name", "").orEmpty()
+                    val targetUri = config.buildPathUri(config.navPaths.notifications)
+
+                    add(
+                        NotificationItem(
+                            id = "inbox_$id",
+                            category = NotificationCategory.INBOX,
+                            status = if (unread) NotificationStatus.UNREAD else NotificationStatus.INFO,
+                            title = title.ifBlank { reason },
+                            subtitle = listOfNotNull(
+                                type.takeIf { it.isNotBlank() },
+                                repo.takeIf { it.isNotBlank() },
+                                reason.takeIf { it.isNotBlank() }
+                            ).joinToString(" • "),
+                            repoSlug = repo,
+                            timestamp = updatedAt,
+                            targetUri = targetUri
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchRepoEvents(
+        config: AppConfig,
+        slug: String,
+        token: String
+    ): List<NotificationItem> {
+        val apiUri = config.buildRepoEventsApiUri(slug) ?: return emptyList()
+        val body = httpGet(apiUri, token) ?: return emptyList()
+        return try {
+            val arr = JSONArray(body)
+            buildList {
+                for (i in 0 until minOf(arr.length(), 8)) {
+                    val ev = arr.optJSONObject(i) ?: continue
+                    val id = ev.optString("id", "$slug-$i")
+                    val type = ev.optString("type", "Event").removeSuffix("Event")
+                    val actor = ev.optJSONObject("actor")?.optString("login", "").orEmpty()
+                    val createdAt = ev.optString("created_at", "")
+                    val payload = ev.optJSONObject("payload")
+                    val action = payload?.optString("action", "").orEmpty()
+                    val detail = payload?.optJSONObject("issue")?.optString("title")
+                        ?: payload?.optJSONObject("pull_request")?.optString("title")
+                        ?: ""
+
+                    add(
+                        NotificationItem(
+                            id = "ev_$id",
+                            category = NotificationCategory.EVENT,
+                            status = NotificationStatus.INFO,
+                            title = if (detail.isNotBlank()) "$type: $detail" else "$type on $slug",
+                            subtitle = listOfNotNull(
+                                actor.takeIf { it.isNotBlank() },
+                                action.takeIf { it.isNotBlank() },
+                                slug
+                            ).joinToString(" • "),
+                            repoSlug = slug,
+                            timestamp = createdAt,
+                            targetUri = config.buildRepoUri(slug)
+                        )
+                    )
+                }
+            }
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchLatestRelease(
+        config: AppConfig,
+        slug: String,
+        token: String
+    ): NotificationItem? {
+        val apiUri = config.buildLatestReleaseApiUri(slug) ?: return null
+        val body = httpGet(apiUri, token) ?: return null
+        return try {
+            val obj = JSONObject(body)
+            val tag = obj.optString("tag_name", "").trim()
+            if (tag.isEmpty()) return null
+            val name = obj.optString("name", tag).ifBlank { tag }
+            val publishedAt = obj.optString("published_at", "")
+            val htmlUrl = obj.optString("html_url", "")
+            val targetUri = parseSafeUri(htmlUrl) ?: config.buildReleasesPageUri(slug)
+
+            NotificationItem(
+                id = "rel_${slug}_$tag",
+                category = NotificationCategory.RELEASE,
+                status = NotificationStatus.SUCCESS,
+                title = "$slug $tag",
+                subtitle = "Release • $name",
+                repoSlug = slug,
+                timestamp = publishedAt,
+                targetUri = targetUri
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun httpGet(uri: Uri, token: String): String? {
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                setRequestProperty("Accept", "application/vnd.github+json")
+                setRequestProperty("User-Agent", "GitNodes/${BuildConfig.VERSION_NAME}")
+                if (token.isNotBlank()) {
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+            }
+            if (connection.responseCode !in 200..299) {
+                return null
+            }
+            connection.inputStream.bufferedReader().use { it.readText() }
+        } catch (_: Exception) {
+            null
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun parseSafeUri(raw: String): Uri? {
+        if (raw.isBlank()) return null
+        val parsed = Uri.parse(raw)
+        return if (UrlRouter.isSafeWebUri(parsed)) parsed else null
+    }
+
+    private fun ensureNotificationChannel() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.notif_channel_name),
+                NotificationManager.IMPORTANCE_DEFAULT
+            ).apply {
+                description = context.getString(R.string.notif_channel_desc)
+            }
+            val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+            nm?.createNotificationChannel(channel)
+        }
+    }
+
+    private fun postLocalNotification(
+        id: Int,
+        title: String,
+        body: String,
+        targetUri: Uri?
+    ) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val granted = ContextCompat.checkSelfPermission(
+                context,
+                Manifest.permission.POST_NOTIFICATIONS
+            ) == PackageManager.PERMISSION_GRANTED
+            if (!granted) return
+        }
+
+        val intent = Intent(Intent.ACTION_VIEW, targetUri, context, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            context,
+            id,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+
+        val notification = NotificationCompat.Builder(context, CHANNEL_ID)
+            .setSmallIcon(R.drawable.ic_nav_notifications)
+            .setContentTitle(title)
+            .setContentText(body)
+            .setAutoCancel(true)
+            .setContentIntent(pendingIntent)
+            .build()
+
+        NotificationManagerCompat.from(context).notify(id, notification)
+    }
+
+    companion object {
+        private const val CHANNEL_ID = "gitnodes_live_events"
+    }
+}
