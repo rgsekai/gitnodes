@@ -33,13 +33,8 @@ object ScriptInjector {
     private fun injectDrawerObserverAndSafetyPadding(webView: WebView) {
         val js = """
             (function() {
-                var styleId = 'gitnodes-drawer-safety';
-                if (!document.getElementById(styleId)) {
-                    var s = document.createElement('style');
-                    s.id = styleId;
-                    s.textContent = 'dialog[open], [role="dialog"], .Overlay-body, .prc-Dialog-Body { padding-bottom: 92px !important; scroll-padding-bottom: 92px !important; }';
-                    (document.head || document.documentElement).appendChild(s);
-                }
+                var oldStyle = document.getElementById('gitnodes-drawer-safety');
+                if (oldStyle) oldStyle.remove();
                 if (window.__gitnodesDrawerObserver) return;
                 var lastOpen = null;
                 var checkDrawer = function() {
