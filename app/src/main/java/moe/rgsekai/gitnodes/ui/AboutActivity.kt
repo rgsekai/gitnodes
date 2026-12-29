@@ -56,8 +56,14 @@ class AboutActivity : AppCompatActivity() {
             binding.repoDivider.visibility = View.GONE
         }
 
-        binding.rowCheckUpdates.isEnabled = config.canCheckUpdates()
-        if (!config.canCheckUpdates()) {
+        val canUpdate = config.canCheckUpdates()
+        binding.rowCheckUpdates.isEnabled = canUpdate
+        binding.switchAutoUpdate.isEnabled = canUpdate
+        binding.switchAutoUpdate.isChecked = configStore.isAutoUpdateCheckEnabled
+        binding.switchAutoUpdate.setOnCheckedChangeListener { _, isChecked ->
+            configStore.isAutoUpdateCheckEnabled = isChecked
+        }
+        if (!canUpdate) {
             binding.updateStatusText.setText(R.string.settings_updates_unconfigured)
         }
         binding.rowCheckUpdates.setOnClickListener {

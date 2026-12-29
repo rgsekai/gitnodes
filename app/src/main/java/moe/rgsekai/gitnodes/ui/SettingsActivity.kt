@@ -19,8 +19,6 @@ import moe.rgsekai.gitnodes.R
 import moe.rgsekai.gitnodes.config.ConfigStore
 import moe.rgsekai.gitnodes.databinding.ActivitySettingsBinding
 import moe.rgsekai.gitnodes.security.BiometricGate
-import moe.rgsekai.gitnodes.updates.UpdateCheckResult
-import moe.rgsekai.gitnodes.updates.UpdateChecker
 
 class SettingsActivity : AppCompatActivity() {
 
@@ -57,11 +55,6 @@ class SettingsActivity : AppCompatActivity() {
         bindListeners()
     }
 
-    override fun onResume() {
-        super.onResume()
-        updateUpdateControls()
-    }
-
     private fun bindState() {
         val checkedThemeId = when (configStore.themeMode) {
             AppCompatDelegate.MODE_NIGHT_NO -> R.id.btnThemeLight
@@ -79,20 +72,11 @@ class SettingsActivity : AppCompatActivity() {
         binding.switchHideBanners.isChecked = configStore.isHideBannersEnabled
         binding.switchOledDark.isChecked = configStore.isOledDarkEnabled
         binding.switchBiometricLock.isChecked = configStore.isBiometricLockEnabled
-        binding.switchAutoUpdate.isChecked = configStore.isAutoUpdateCheckEnabled
         binding.aboutSummaryText.text = getString(
             R.string.about_version,
             BuildConfig.VERSION_NAME,
             BuildConfig.VERSION_CODE
         )
-        updateUpdateControls()
-    }
-
-    private fun updateUpdateControls() {
-        val canUpdate = configStore.getConfig().canCheckUpdates()
-        binding.switchAutoUpdate.isEnabled = canUpdate
-        binding.checkUpdatesButton.isEnabled = canUpdate
-        binding.updatesDisabledNote.visibility = if (canUpdate) View.GONE else View.VISIBLE
     }
 
     private fun bindListeners() {
@@ -174,34 +158,6 @@ class SettingsActivity : AppCompatActivity() {
             configStore.clearApiToken()
             setResult(RESULT_OK)
             Toast.makeText(this, R.string.settings_signed_out, Toast.LENGTH_SHORT).show()
-        }
-
-        binding.switchAutoUpdate.setOnCheckedChangeListener { _, isChecked ->
-            configStore.isAutoUpdateCheckEnabled = isChecked
-        }
-
-        binding.checkUpdatesButton.setOnClickListener {
-            val config = configStore.getConfig()
-            UpdateChecker.checkNow(config) { result ->
-                when (result) {
-                    is UpdateCheckResult.UpdateAvailable -> {
-                        UpdateChecker.showUpdateDialog(this, configStore, result)
-                    }
-                    UpdateCheckResult.UpToDate -> {
-                        Toast.makeText(
-                            this,
-                            getString(R.string.update_up_to_date, BuildConfig.VERSION_NAME),
-                            Toast.LENGTH_SHORT
-                        ).show()
-                    }
-                    UpdateCheckResult.Unconfigured -> {
-                        Toast.makeText(this, R.string.settings_updates_unconfigured, Toast.LENGTH_SHORT).show()
-                    }
-                    UpdateCheckResult.Error -> {
-                        Toast.makeText(this, R.string.update_check_failed, Toast.LENGTH_SHORT).show()
-                    }
-                }
-            }
         }
 
         binding.aboutRow.setOnClickListener {

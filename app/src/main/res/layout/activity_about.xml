@@ -90,7 +90,7 @@
                     android:layout_height="wrap_content"
                     android:orientation="vertical">
 
-                    <!-- Check for Updates Row -->
+                    <!-- Check for Updates + Auto-Check Row -->
                     <LinearLayout
                         android:id="@+id/rowCheckUpdates"
                         android:layout_width="match_parent"
@@ -99,7 +99,7 @@
                         android:clickable="true"
                         android:focusable="true"
                         android:gravity="center_vertical"
-                        android:minHeight="64dp"
+                        android:minHeight="68dp"
                         android:orientation="horizontal"
                         android:paddingHorizontal="18dp"
                         android:paddingVertical="12dp">
@@ -135,11 +135,11 @@
                                 android:textColor="?attr/colorOnSurfaceVariant" />
                         </LinearLayout>
 
-                        <ImageView
-                            android:layout_width="24dp"
-                            android:layout_height="24dp"
-                            android:contentDescription="@null"
-                            android:src="@drawable/ic_chevron_right" />
+                        <com.google.android.material.materialswitch.MaterialSwitch
+                            android:id="@+id/switchAutoUpdate"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:contentDescription="@string/settings_auto_update" />
                     </LinearLayout>
 
                     <com.google.android.material.divider.MaterialDivider
