@@ -11,8 +11,10 @@ import moe.rgsekai.gitnodes.databinding.ItemFavoriteRepoBinding
 
 class FavoritesAdapter(
     private val showRemoveButton: Boolean = true,
+    private val showPinButton: Boolean = false,
     private val onRepoClick: (String) -> Unit,
-    private val onRemoveClick: (String) -> Unit = {}
+    private val onRemoveClick: (String) -> Unit = {},
+    private val onPinClick: (String) -> Unit = {}
 ) : ListAdapter<String, FavoritesAdapter.ViewHolder>(DIFF_CALLBACK) {
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
@@ -40,6 +42,12 @@ class FavoritesAdapter(
             binding.root.setOnClickListener { view ->
                 view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
                 onRepoClick(slug)
+            }
+
+            binding.pinFavoriteButton.visibility = if (showPinButton) View.VISIBLE else View.GONE
+            binding.pinFavoriteButton.setOnClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                onPinClick(slug)
             }
 
             binding.removeFavoriteButton.visibility = if (showRemoveButton) View.VISIBLE else View.GONE

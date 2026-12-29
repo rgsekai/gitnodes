@@ -438,6 +438,9 @@ class MainActivity : AppCompatActivity() {
                 if (configStore.profileUsername != detected) {
                     configStore.profileUsername = detected
                     refreshProfileRepos()
+                    if (configStore.favoriteRepos.isEmpty()) {
+                        syncStarredIntoFavorites(showToast = false)
+                    }
                     refreshNotificationCenter(showSpinner = false)
                 }
             }
@@ -606,10 +609,16 @@ class MainActivity : AppCompatActivity() {
 
         profileReposAdapter = FavoritesAdapter(
             showRemoveButton = false,
+            showPinButton = true,
             onRepoClick = { slug ->
                 configStore.getConfig().buildRepoUri(slug)?.let {
                     openUriInWebView(it, selectHomeTab = true)
                 }
+            },
+            onPinClick = { slug ->
+                configStore.favoriteRepos = (configStore.favoriteRepos + slug).distinct()
+                refreshFavoritesList()
+                Toast.makeText(this, getString(R.string.home_pinned_toast, slug), Toast.LENGTH_SHORT).show()
             }
         )
         quick.profileReposRecycler.layoutManager = LinearLayoutManager(this)
@@ -646,9 +655,34 @@ class MainActivity : AppCompatActivity() {
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             showAddFavoriteDialog()
         }
+        quick.importStarredButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            syncStarredIntoFavorites(showToast = true)
+        }
 
         refreshFavoritesList()
         refreshProfileRepos()
+        if (configStore.favoriteRepos.isEmpty() &&
+            (configStore.profileUsername.isNotBlank() || configStore.hasApiToken())
+        ) {
+            syncStarredIntoFavorites(showToast = false)
+        }
+    }
+
+    private fun syncStarredIntoFavorites(showToast: Boolean) {
+        notificationRepository.fetchStarredRepositories { starred ->
+            if (starred.isNotEmpty()) {
+                configStore.favoriteRepos = (configStore.favoriteRepos + starred).distinct()
+                refreshFavoritesList()
+            }
+            if (showToast) {
+                Toast.makeText(
+                    this,
+                    getString(R.string.home_starred_synced, starred.size),
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        }
     }
 
     private fun refreshProfileRepos() {
@@ -680,7 +714,10 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshFavoritesList() {
-        favoritesAdapter.submitList(configStore.favoriteRepos)
+        val favs = configStore.favoriteRepos
+        favoritesAdapter.submitList(favs)
+        binding.quickHubView.favoritesEmptyText.visibility =
+            if (favs.isEmpty()) View.VISIBLE else View.GONE
     }
 
     // Tab 3: Notification Center

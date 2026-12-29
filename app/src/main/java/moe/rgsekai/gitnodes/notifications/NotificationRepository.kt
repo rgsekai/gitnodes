@@ -63,22 +63,30 @@ class NotificationRepository(
 
         executor.execute {
             val body = httpGet(apiUri, token)
-            val repos = if (body != null) {
-                try {
-                    val arr = JSONArray(body)
-                    buildList {
-                        for (i in 0 until arr.length()) {
-                            val obj = arr.optJSONObject(i) ?: continue
-                            val fullName = obj.optString("full_name", "").trim()
-                            if (fullName.isNotEmpty()) add(fullName)
-                        }
-                    }
-                } catch (_: Exception) {
-                    emptyList()
-                }
-            } else {
-                emptyList()
-            }
+            val repos = if (body != null) parseRepoFullNames(body) else emptyList()
+            mainHandler.post { callback(repos) }
+        }
+    }
+
+    fun fetchStarredRepositories(callback: (List<String>) -> Unit) {
+        val config = configStore.getConfig()
+        val token = configStore.apiToken
+        val username = configStore.profileUsername
+
+        val apiUri = when {
+            token.isNotBlank() -> config.buildAuthUserStarredApiUri()
+            username.isNotBlank() -> config.buildUserStarredApiUri(username)
+            else -> null
+        }
+
+        if (apiUri == null) {
+            mainHandler.post { callback(emptyList()) }
+            return
+        }
+
+        executor.execute {
+            val body = httpGet(apiUri, token)
+            val repos = if (body != null) parseRepoFullNames(body) else emptyList()
             mainHandler.post { callback(repos) }
         }
     }

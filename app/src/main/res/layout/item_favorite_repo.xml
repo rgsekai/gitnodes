@@ -47,6 +47,15 @@
     </LinearLayout>
 
     <ImageButton
+        android:id="@+id/pinFavoriteButton"
+        android:layout_width="34dp"
+        android:layout_height="34dp"
+        android:background="?attr/selectableItemBackgroundBorderless"
+        android:contentDescription="@string/home_add_favorite"
+        android:src="@drawable/ic_action_add"
+        android:visibility="gone" />
+
+    <ImageButton
         android:id="@+id/removeFavoriteButton"
         android:layout_width="34dp"
         android:layout_height="34dp"

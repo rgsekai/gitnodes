@@ -327,6 +327,29 @@ data class AppConfig(
             .build()
     }
 
+    fun buildUserStarredApiUri(username: String): Uri? {
+        if (apiHost.isBlank() || username.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("users")
+            .appendPath(username.trim())
+            .appendPath("starred")
+            .appendQueryParameter("per_page", "30")
+            .build()
+    }
+
+    fun buildAuthUserStarredApiUri(): Uri? {
+        if (apiHost.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("user")
+            .appendPath("starred")
+            .appendQueryParameter("per_page", "30")
+            .build()
+    }
+
     fun buildProfileUri(username: String): Uri? {
         if (!isConfigured()) return null
         val cleaned = username.trim().trimStart('/')

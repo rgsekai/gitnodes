@@ -49,8 +49,11 @@
     <string name="home_work_codespaces">Codespaces</string>
     <string name="home_work_copilot">Copilot</string>
     <string name="home_work_new_repo">Create new repository</string>
-    <string name="home_favorites">Top repositories</string>
+    <string name="home_favorites">Favorites</string>
     <string name="home_add_favorite">Add</string>
+    <string name="home_import_starred">Sync Starred</string>
+    <string name="home_pinned_toast">Pinned %1$s to Favorites</string>
+    <string name="home_starred_synced">Synced %1$d starred repositories</string>
     <string name="home_favorites_empty">Tap + Add to pin your favorite owner/repo shortcuts.</string>
     <string name="home_desktop_on">Desktop</string>
     <string name="home_desktop_off">Mobile</string>
