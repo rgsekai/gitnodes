@@ -378,6 +378,7 @@ class MainActivity : AppCompatActivity() {
             onPageStarted = { url ->
                 lastFailedUrl = url
                 isWebDrawerOpen = false
+                binding.swipeRefresh.isEnabled = true
                 if (!configStore.isHideBarOnScroll) {
                     binding.orbitBottomBar.setBarHidden(false)
                 }
@@ -462,7 +463,7 @@ class MainActivity : AppCompatActivity() {
                     startX = event.x
                     startY = event.y
                     isHorizontalDrag = false
-                    binding.swipeRefresh.isEnabled = true
+                    binding.swipeRefresh.isEnabled = !isWebDrawerOpen
                 }
                 MotionEvent.ACTION_POINTER_DOWN -> {
                     isHorizontalDrag = true
@@ -483,7 +484,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
                     isHorizontalDrag = false
-                    binding.swipeRefresh.isEnabled = true
+                    binding.swipeRefresh.isEnabled = !isWebDrawerOpen
                 }
             }
             false
@@ -504,7 +505,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun setupSwipeRefresh() {
         binding.swipeRefresh.setOnChildScrollUpCallback { _, _ ->
-            webView?.canScrollVertically(-1) == true
+            isWebDrawerOpen || webView?.canScrollVertically(-1) == true
         }
         binding.swipeRefresh.setOnRefreshListener {
             hideOfflineView()
@@ -998,6 +999,10 @@ class MainActivity : AppCompatActivity() {
 
     private fun handleWebDrawerState(isOpen: Boolean) {
         isWebDrawerOpen = isOpen
+        binding.swipeRefresh.isEnabled = !isOpen
+        if (isOpen) {
+            binding.swipeRefresh.isRefreshing = false
+        }
         if (binding.orbitBottomBar.isOverlayStyle()) {
             binding.orbitBottomBar.setBarHidden(isOpen)
         }
