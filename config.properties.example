@@ -1,0 +1,28 @@
+# External build-time configuration for GitNodes.
+# Copy this file to config.properties (untracked) or set matching environment variables.
+# Leave values blank if you prefer configuring endpoints at runtime in SetupActivity.
+
+# Required for preconfigured builds: must be "https" (cleartext is rejected)
+GITNODES_SCHEME=
+
+# Primary target host (hostname only, no scheme or path)
+GITNODES_BASE_HOST=
+
+# Comma-separated additional allowed hosts kept inside the WebView
+GITNODES_ALLOWED_HOSTS=
+
+# Optional secondary documentation host (controlled by user toggle in Settings)
+GITNODES_DOCS_HOST=
+
+# Optional API host used for release update checks
+GITNODES_API_HOST=
+
+# Optional repository coordinate in "owner/repo" format for About & update checks
+GITNODES_REPO_SLUG=
+
+# Optional navigation paths (JSON object or 6 comma-separated relative paths:
+# home,repos,issues,notifications,newIssue,profile)
+GITNODES_NAV_PATHS=
+
+# Optional CSS selectors (comma-separated) hidden by hide_banners.js
+GITNODES_BANNER_SELECTORS=

@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Main trunk line -->
+    <path
+        android:pathData="M40,34 L40,74"
+        android:strokeWidth="4.5"
+        android:strokeColor="@color/gn_launcher_edge"
+        android:strokeLineCap="round" />
+    <!-- Branch curve from trunk to side node -->
+    <path
+        android:pathData="M40,56 C40,46 68,54 68,42"
+        android:strokeWidth="4.5"
+        android:strokeColor="@color/gn_launcher_edge"
+        android:strokeLineCap="round" />
+    <!-- Top trunk node -->
+    <path
+        android:fillColor="@color/gn_launcher_node"
+        android:pathData="M40,26a8,8 0,1 0,0.01 0z" />
+    <!-- Bottom trunk node -->
+    <path
+        android:fillColor="@color/gn_launcher_edge"
+        android:pathData="M40,66a8,8 0,1 0,0.01 0z" />
+    <!-- Branch node -->
+    <path
+        android:fillColor="@color/gn_launcher_node"
+        android:pathData="M68,34a8,8 0,1 0,0.01 0z" />
+</vector>

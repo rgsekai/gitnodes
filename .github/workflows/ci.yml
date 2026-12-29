@@ -1,0 +1,60 @@
+name: Android CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Resolve build configuration
+        run: |
+          SCHEME="${GITHUB_SERVER_URL%%://*}"
+          HOST_WITH_PATH="${GITHUB_SERVER_URL#*://}"
+          BASE_HOST="${HOST_WITH_PATH%%/*}"
+
+          echo "GITNODES_SCHEME=${vars_scheme:-$SCHEME}" >> "$GITHUB_ENV"
+          echo "GITNODES_BASE_HOST=${vars_base_host:-$BASE_HOST}" >> "$GITHUB_ENV"
+          echo "GITNODES_REPO_SLUG=${GITHUB_REPOSITORY}" >> "$GITHUB_ENV"
+        env:
+          vars_scheme: ${{ vars.GITNODES_SCHEME }}
+          vars_base_host: ${{ vars.GITNODES_BASE_HOST }}
+
+      - name: Build Debug and Release APKs
+        env:
+          GITNODES_ALLOWED_HOSTS: ${{ vars.GITNODES_ALLOWED_HOSTS }}
+          GITNODES_DOCS_HOST: ${{ vars.GITNODES_DOCS_HOST }}
+          GITNODES_API_HOST: ${{ vars.GITNODES_API_HOST }}
+          GITNODES_NAV_PATHS: ${{ vars.GITNODES_NAV_PATHS }}
+          GITNODES_BANNER_SELECTORS: ${{ vars.GITNODES_BANNER_SELECTORS }}
+        run: gradle assembleDebug assembleRelease --no-daemon
+
+      - name: Upload APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: gitnodes-apks
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
+          if-no-files-found: error

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="gn_primary">#1F6FEB</color>
+    <color name="gn_on_primary">#FFFFFF</color>
+    <color name="gn_primary_container">#D8E6FF</color>
+    <color name="gn_on_primary_container">#082046</color>
+
+    <color name="gn_surface_light">#F6F8FA</color>
+    <color name="gn_surface_container_light">#FFFFFF</color>
+    <color name="gn_on_surface_light">#1F2328</color>
+    <color name="gn_on_surface_variant_light">#59636E</color>
+
+    <color name="gn_surface_dark">#0D1117</color>
+    <color name="gn_surface_container_dark">#161B22</color>
+    <color name="gn_on_surface_dark">#E6EDF3</color>
+    <color name="gn_on_surface_variant_dark">#8B949E</color>
+
+    <color name="gn_launcher_bg">#11161D</color>
+    <color name="gn_launcher_node">#58A6FF</color>
+    <color name="gn_launcher_edge">#E6EDF3</color>
+</resources>

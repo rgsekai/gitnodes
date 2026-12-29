@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <style name="Theme.GitNodes" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="colorPrimary">@color/gn_primary</item>
+        <item name="colorOnPrimary">@color/gn_on_primary</item>
+        <item name="colorPrimaryContainer">@color/gn_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/gn_on_primary_container</item>
+        <item name="android:colorBackground">@color/gn_surface_light</item>
+        <item name="colorSurface">@color/gn_surface_light</item>
+        <item name="colorSurfaceContainer">@color/gn_surface_container_light</item>
+        <item name="colorOnSurface">@color/gn_on_surface_light</item>
+        <item name="colorOnSurfaceVariant">@color/gn_on_surface_variant_light</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+    </style>
+</resources>

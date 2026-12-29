@@ -1,0 +1,85 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+jobs:
+  build-release:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.11.1"
+
+      - name: Resolve build configuration
+        run: |
+          SCHEME="${GITHUB_SERVER_URL%%://*}"
+          HOST_WITH_PATH="${GITHUB_SERVER_URL#*://}"
+          BASE_HOST="${HOST_WITH_PATH%%/*}"
+
+          echo "GITNODES_SCHEME=${vars_scheme:-$SCHEME}" >> "$GITHUB_ENV"
+          echo "GITNODES_BASE_HOST=${vars_base_host:-$BASE_HOST}" >> "$GITHUB_ENV"
+          echo "GITNODES_REPO_SLUG=${GITHUB_REPOSITORY}" >> "$GITHUB_ENV"
+        env:
+          vars_scheme: ${{ vars.GITNODES_SCHEME }}
+          vars_base_host: ${{ vars.GITNODES_BASE_HOST }}
+
+      - name: Decode release keystore
+        if: ${{ secrets.KEYSTORE_BASE64 != '' }}
+        run: |
+          KEYSTORE_TMP="${RUNNER_TEMP}/gitnodes-release.jks"
+          echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 --decode > "$KEYSTORE_TMP"
+          echo "KEYSTORE_PATH=$KEYSTORE_TMP" >> "$GITHUB_ENV"
+
+      - name: Build release APK
+        env:
+          GITNODES_ALLOWED_HOSTS: ${{ vars.GITNODES_ALLOWED_HOSTS }}
+          GITNODES_DOCS_HOST: ${{ vars.GITNODES_DOCS_HOST }}
+          GITNODES_API_HOST: ${{ vars.GITNODES_API_HOST }}
+          GITNODES_NAV_PATHS: ${{ vars.GITNODES_NAV_PATHS }}
+          GITNODES_BANNER_SELECTORS: ${{ vars.GITNODES_BANNER_SELECTORS }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: gradle assembleRelease --no-daemon
+
+      - name: Cleanup temporary keystore
+        if: always()
+        run: |
+          if [ -n "${KEYSTORE_PATH:-}" ] && [ -f "${KEYSTORE_PATH}" ]; then
+            rm -f "${KEYSTORE_PATH}"
+          fi
+
+      - name: Package APK and SHA-256 checksum
+        run: |
+          APK_SOURCE=$(find app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          if [ -z "$APK_SOURCE" ]; then
+            echo "Release APK not found"
+            exit 1
+          fi
+          TARGET_APK="GitNodes-${GITHUB_REF_NAME}.apk"
+          cp "$APK_SOURCE" "$TARGET_APK"
+          sha256sum "$TARGET_APK" > "${TARGET_APK}.sha256"
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            GitNodes-${{ github.ref_name }}.apk
+            GitNodes-${{ github.ref_name }}.apk.sha256

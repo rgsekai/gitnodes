@@ -1,0 +1,273 @@
+package moe.rgsekai.gitnodes.config
+
+import android.content.Context
+import android.content.SharedPreferences
+import android.net.Uri
+import moe.rgsekai.gitnodes.BuildConfig
+import org.json.JSONArray
+import org.json.JSONObject
+
+class ConfigStore(context: Context) {
+
+    private val configPrefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_CONFIG, Context.MODE_PRIVATE)
+    private val settingsPrefs: SharedPreferences =
+        context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+
+    fun getConfig(): AppConfig {
+        val rawScheme = configPrefs.getString(KEY_SCHEME, null) ?: BuildConfig.GITNODES_SCHEME
+        val rawBaseHost = configPrefs.getString(KEY_BASE_HOST, null) ?: BuildConfig.GITNODES_BASE_HOST
+        val rawAllowed = configPrefs.getString(KEY_ALLOWED_HOSTS, null) ?: BuildConfig.GITNODES_ALLOWED_HOSTS
+        val rawDocsHost = configPrefs.getString(KEY_DOCS_HOST, null) ?: BuildConfig.GITNODES_DOCS_HOST
+        val rawApiHost = configPrefs.getString(KEY_API_HOST, null) ?: BuildConfig.GITNODES_API_HOST
+        val rawRepoSlug = configPrefs.getString(KEY_REPO_SLUG, null) ?: BuildConfig.GITNODES_REPO_SLUG
+        val rawNavPaths = configPrefs.getString(KEY_NAV_PATHS, null) ?: BuildConfig.GITNODES_NAV_PATHS
+        val rawSelectors = configPrefs.getString(KEY_BANNER_SELECTORS, null) ?: BuildConfig.GITNODES_BANNER_SELECTORS
+
+        val baseHost = sanitizeHost(rawBaseHost).orEmpty()
+        val scheme = if (baseHost.isNotEmpty() && (rawScheme.isBlank() || rawScheme.equals("https", ignoreCase = true))) {
+            "https"
+        } else {
+            ""
+        }
+
+        val allowed = buildSet {
+            if (baseHost.isNotEmpty()) add(baseHost)
+            rawAllowed.split(",")
+                .mapNotNull { sanitizeHost(it) }
+                .forEach { add(it) }
+        }
+
+        val docsHost = sanitizeHost(rawDocsHost).orEmpty()
+        val apiHost = sanitizeHost(rawApiHost).orEmpty()
+        val repoSlug = sanitizeRepoSlug(rawRepoSlug).orEmpty()
+        val navPaths = NavPaths.parse(rawNavPaths)
+        val selectors = rawSelectors.split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+
+        return AppConfig(
+            scheme = scheme,
+            baseHost = baseHost,
+            allowedHosts = allowed,
+            docsHost = docsHost,
+            apiHost = apiHost,
+            repoSlug = repoSlug,
+            navPaths = navPaths,
+            bannerSelectors = selectors
+        )
+    }
+
+    fun saveRuntimeConfig(
+        baseHostInput: String,
+        allowedHostsInput: String,
+        docsHostInput: String,
+        apiHostInput: String,
+        repoSlugInput: String,
+        navPathsInput: String,
+        bannerSelectorsInput: String
+    ): Result<AppConfig> {
+        val baseHost = sanitizeHost(baseHostInput)
+            ?: return Result.failure(IllegalArgumentException("Invalid base host"))
+
+        val allowedList = allowedHostsInput.split(",")
+            .map { it.trim() }
+            .filter { it.isNotEmpty() }
+        val sanitizedAllowed = mutableListOf<String>()
+        for (item in allowedList) {
+            val host = sanitizeHost(item)
+                ?: return Result.failure(IllegalArgumentException("Invalid allowed host: $item"))
+            sanitizedAllowed.add(host)
+        }
+
+        val docsHost = if (docsHostInput.isBlank()) {
+            ""
+        } else {
+            sanitizeHost(docsHostInput)
+                ?: return Result.failure(IllegalArgumentException("Invalid docs host"))
+        }
+
+        val apiHost = if (apiHostInput.isBlank()) {
+            ""
+        } else {
+            sanitizeHost(apiHostInput)
+                ?: return Result.failure(IllegalArgumentException("Invalid API host"))
+        }
+
+        val repoSlug = sanitizeRepoSlug(repoSlugInput)
+            ?: return Result.failure(IllegalArgumentException("Invalid repo slug"))
+
+        configPrefs.edit()
+            .putString(KEY_SCHEME, "https")
+            .putString(KEY_BASE_HOST, baseHost)
+            .putString(KEY_ALLOWED_HOSTS, sanitizedAllowed.joinToString(","))
+            .putString(KEY_DOCS_HOST, docsHost)
+            .putString(KEY_API_HOST, apiHost)
+            .putString(KEY_REPO_SLUG, repoSlug)
+            .putString(KEY_NAV_PATHS, navPathsInput.trim())
+            .putString(KEY_BANNER_SELECTORS, bannerSelectorsInput.trim())
+            .apply()
+
+        return Result.success(getConfig())
+    }
+
+    fun resetRuntimeOverrides() {
+        configPrefs.edit().clear().apply()
+    }
+
+    fun exportToJson(config: AppConfig = getConfig()): String {
+        return JSONObject().apply {
+            put("scheme", config.scheme.ifEmpty { "https" })
+            put("baseHost", config.baseHost)
+            put("allowedHosts", JSONArray(config.allowedHosts.filter { it != config.baseHost }))
+            put("docsHost", config.docsHost)
+            put("apiHost", config.apiHost)
+            put("repoSlug", config.repoSlug)
+            put("navPaths", JSONObject(config.navPaths.toJsonString()))
+            put("bannerSelectors", JSONArray(config.bannerSelectors))
+        }.toString(2)
+    }
+
+    fun importFromJson(rawJson: String): Result<AppConfig> {
+        return try {
+            val obj = JSONObject(rawJson)
+            val scheme = obj.optString("scheme", "https").trim()
+            if (scheme.isNotEmpty() && !scheme.equals("https", ignoreCase = true)) {
+                return Result.failure(IllegalArgumentException("Only HTTPS scheme is supported"))
+            }
+
+            val baseHost = obj.optString("baseHost", "").trim()
+            val allowedArray = obj.optJSONArray("allowedHosts")
+            val allowed = buildList {
+                if (allowedArray != null) {
+                    for (i in 0 until allowedArray.length()) {
+                        add(allowedArray.optString(i, ""))
+                    }
+                }
+            }.joinToString(",")
+
+            val docsHost = obj.optString("docsHost", "")
+            val apiHost = obj.optString("apiHost", "")
+            val repoSlug = obj.optString("repoSlug", "")
+            val navPathsRaw = obj.optJSONObject("navPaths")?.toString()
+                ?: obj.optString("navPaths", "")
+
+            val selectorsArray = obj.optJSONArray("bannerSelectors")
+            val selectors = buildList {
+                if (selectorsArray != null) {
+                    for (i in 0 until selectorsArray.length()) {
+                        add(selectorsArray.optString(i, ""))
+                    }
+                }
+            }.joinToString(",")
+
+            saveRuntimeConfig(
+                baseHostInput = baseHost,
+                allowedHostsInput = allowed,
+                docsHostInput = docsHost,
+                apiHostInput = apiHost,
+                repoSlugInput = repoSlug,
+                navPathsInput = navPathsRaw,
+                bannerSelectorsInput = selectors
+            )
+        } catch (e: Exception) {
+            Result.failure(e)
+        }
+    }
+
+    // Feature toggles
+    var isOpenDocsInApp: Boolean
+        get() = settingsPrefs.getBoolean(PREF_OPEN_DOCS_IN_APP, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_OPEN_DOCS_IN_APP, value).apply()
+
+    var isExternalCustomTab: Boolean
+        get() = settingsPrefs.getBoolean(PREF_EXTERNAL_CUSTOM_TAB, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_EXTERNAL_CUSTOM_TAB, value).apply()
+
+    var isDesktopMode: Boolean
+        get() = settingsPrefs.getBoolean(PREF_DESKTOP_MODE, false)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_DESKTOP_MODE, value).apply()
+
+    var isHideBannersEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_HIDE_BANNERS, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_HIDE_BANNERS, value).apply()
+
+    var isOledDarkEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_OLED_DARK, false)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_OLED_DARK, value).apply()
+
+    var isBiometricLockEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_BIOMETRIC_LOCK, false)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_BIOMETRIC_LOCK, value).apply()
+
+    var isAutoUpdateCheckEnabled: Boolean
+        get() = settingsPrefs.getBoolean(PREF_AUTO_UPDATE, true)
+        set(value) = settingsPrefs.edit().putBoolean(PREF_AUTO_UPDATE, value).apply()
+
+    var lastUpdateCheckMs: Long
+        get() = settingsPrefs.getLong(PREF_LAST_UPDATE_CHECK, 0L)
+        set(value) = settingsPrefs.edit().putLong(PREF_LAST_UPDATE_CHECK, value).apply()
+
+    companion object {
+        private const val PREFS_CONFIG = "gitnodes_config"
+        private const val PREFS_SETTINGS = "gitnodes_security"
+
+        private const val KEY_SCHEME = "scheme"
+        private const val KEY_BASE_HOST = "base_host"
+        private const val KEY_ALLOWED_HOSTS = "allowed_hosts"
+        private const val KEY_DOCS_HOST = "docs_host"
+        private const val KEY_API_HOST = "api_host"
+        private const val KEY_REPO_SLUG = "repo_slug"
+        private const val KEY_NAV_PATHS = "nav_paths"
+        private const val KEY_BANNER_SELECTORS = "banner_selectors"
+
+        private const val PREF_OPEN_DOCS_IN_APP = "open_docs_in_app"
+        private const val PREF_EXTERNAL_CUSTOM_TAB = "external_custom_tab"
+        private const val PREF_DESKTOP_MODE = "desktop_mode"
+        private const val PREF_HIDE_BANNERS = "hide_banners"
+        private const val PREF_OLED_DARK = "oled_dark"
+        private const val PREF_BIOMETRIC_LOCK = "biometric_lock"
+        private const val PREF_AUTO_UPDATE = "auto_update"
+        private const val PREF_LAST_UPDATE_CHECK = "last_update_check_ms"
+
+        private val HOST_REGEX =
+            Regex("^[a-z0-9]([a-z0-9-]*[a-z0-9])?(\\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*(:[0-9]{1,5})?$")
+        private val SLUG_REGEX =
+            Regex("^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$")
+
+        fun sanitizeHost(raw: String?): String? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return null
+
+            val lower = trimmed.lowercase()
+            val schemeSeparatorIndex = lower.indexOf("://")
+            val candidate = if (schemeSeparatorIndex >= 0) {
+                val schemePart = lower.substring(0, schemeSeparatorIndex)
+                if (schemePart != "https") return null
+                val parsed = Uri.parse(trimmed)
+                parsed.encodedAuthority?.lowercase() ?: return null
+            } else {
+                val colonIndex = lower.indexOf(':')
+                if (colonIndex > 0) {
+                    val prefix = lower.substring(0, colonIndex)
+                    if (prefix in setOf("http", "javascript", "file", "data", "content")) {
+                        return null
+                    }
+                }
+                lower.trimEnd('/')
+            }
+
+            val cleaned = candidate.trimEnd('.')
+            if (cleaned.isEmpty() || cleaned.contains("@") || cleaned.contains("/")) {
+                return null
+            }
+            return if (HOST_REGEX.matches(cleaned)) cleaned else null
+        }
+
+        fun sanitizeRepoSlug(raw: String?): String? {
+            val trimmed = raw?.trim().orEmpty()
+            if (trimmed.isEmpty()) return ""
+            return if (SLUG_REGEX.matches(trimmed)) trimmed else null
+        }
+    }
+}

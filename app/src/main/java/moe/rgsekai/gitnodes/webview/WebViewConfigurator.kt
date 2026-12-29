@@ -1,0 +1,95 @@
+package moe.rgsekai.gitnodes.webview
+
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.res.Configuration
+import android.webkit.CookieManager
+import android.webkit.WebSettings
+import android.webkit.WebView
+import androidx.webkit.WebSettingsCompat
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import moe.rgsekai.gitnodes.BuildConfig
+import moe.rgsekai.gitnodes.config.AppConfig
+
+object WebViewConfigurator {
+
+    @SuppressLint("SetJavaScriptEnabled")
+    fun configure(
+        context: Context,
+        webView: WebView,
+        config: AppConfig,
+        isDesktopMode: Boolean
+    ) {
+        WebView.setWebContentsDebuggingEnabled(BuildConfig.DEBUG)
+
+        val settings = webView.settings
+        settings.javaScriptEnabled = true
+        settings.domStorageEnabled = true
+        settings.databaseEnabled = true
+        settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+        settings.allowFileAccess = false
+        @Suppress("DEPRECATION")
+        settings.allowFileAccessFromFileURLs = false
+        @Suppress("DEPRECATION")
+        settings.allowUniversalAccessFromFileURLs = false
+
+        settings.setSupportZoom(true)
+        settings.builtInZoomControls = true
+        settings.displayZoomControls = false
+        settings.useWideViewPort = true
+        settings.loadWithOverviewMode = true
+        settings.javaScriptCanOpenWindowsAutomatically = false
+        settings.setSupportMultipleWindows(false)
+        settings.mediaPlaybackRequiresUserGesture = true
+
+        applyUserAgent(context, settings, isDesktopMode)
+        applyDarkMode(context, settings)
+
+        val cookieManager = CookieManager.getInstance()
+        cookieManager.setAcceptCookie(true)
+        cookieManager.setAcceptThirdPartyCookies(webView, true)
+
+        val origin = config.baseOrigin()
+        if (origin != null && WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER)) {
+            try {
+                WebViewCompat.removeWebMessageListener(webView, BRIDGE_OBJECT_NAME)
+                WebViewCompat.addWebMessageListener(
+                    webView,
+                    BRIDGE_OBJECT_NAME,
+                    setOf(origin)
+                ) { _, _, _, _, _ ->
+                    // Origin-scoped listener reserved for safe native-to-web messaging.
+                }
+            } catch (_: Exception) {
+                // Ignore if origin is invalid or listener registration is unsupported.
+            }
+        }
+    }
+
+    fun applyUserAgent(context: Context, settings: WebSettings, isDesktopMode: Boolean) {
+        val defaultUa = WebSettings.getDefaultUserAgent(context)
+        val cleanUa = defaultUa
+            .replace("; wv)", ")")
+            .replace("; wv;", ";")
+            .replace(" wv ", " ")
+
+        settings.userAgentString = if (isDesktopMode) {
+            cleanUa
+                .replace(Regex("Android [^;)]+"), "X11; Linux x86_64")
+                .replace("Mobile ", "")
+        } else {
+            cleanUa
+        }
+    }
+
+    private fun applyDarkMode(context: Context, settings: WebSettings) {
+        val nightModeFlags = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
+        val isDark = nightModeFlags == Configuration.UI_MODE_NIGHT_YES
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.ALGORITHMIC_DARKENING)) {
+            WebSettingsCompat.setAlgorithmicDarkeningAllowed(settings, isDark)
+        }
+    }
+
+    private const val BRIDGE_OBJECT_NAME = "gitnodesBridge"
+}
