@@ -179,5 +179,14 @@ class SettingsActivity : AppCompatActivity() {
         binding.aboutButton.setOnClickListener {
             AboutDialog.show(this, configStore)
         }
+
+        binding.advancedHeaderRow.setOnClickListener {
+            val isVisible = binding.advancedContainer.visibility == View.VISIBLE
+            binding.advancedContainer.visibility = if (isVisible) View.GONE else View.VISIBLE
+            binding.advancedChevron.animate()
+                .rotation(if (isVisible) 0f else 180f)
+                .setDuration(180)
+                .start()
+        }
     }
 }

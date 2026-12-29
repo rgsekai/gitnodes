@@ -163,7 +163,9 @@
     <string name="settings_sign_out">Clear Cookies &amp; Sign Out</string>
     <string name="settings_sign_out_summary">Remove all session cookies and site storage</string>
     <string name="settings_signed_out">Session cookies and storage cleared.</string>
-    <string name="settings_section_updates">Updates &amp; About</string>
+    <string name="settings_section_advanced">Advanced Settings</string>
+    <string name="settings_advanced_summary">Endpoints, routing, script injections, and updates</string>
+    <string name="settings_section_about">About</string>
     <string name="settings_auto_update">Automatic Update Check</string>
     <string name="settings_auto_update_summary">Check configured releases API at most once per day</string>
     <string name="settings_check_updates_now">Check for Updates Now</string>
