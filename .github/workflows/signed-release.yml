@@ -89,7 +89,7 @@ jobs:
           DIGEST_LINE=$("$APKSIGNER" verify --print-certs "$APK_PATH" | grep -i "SHA-256 digest" | head -n 1)
           echo "$DIGEST_LINE"
 
-          ACTUAL_SHA=$(printf '%s' "$DIGEST_LINE" | awk -F': ' '{print $2}' | tr -d ':' | tr '[:upper:]' '[:lower:]')
+          ACTUAL_SHA=$(printf '%s' "$DIGEST_LINE" | awk -F': ' '{print $NF}' | tr -d ':' | tr -d '[:space:]' | tr '[:upper:]' '[:lower:]')
           EXPECTED_SHA=$(printf '%s' "7D:AB:C7:33:85:EA:C4:8F:13:30:76:27:68:81:C1:35:C2:78:03:0E:26:60:80:C6:84:2C:1F:30:0B:1C:DA:21" | tr -d ':' | tr '[:upper:]' '[:lower:]')
 
           if [ "$ACTUAL_SHA" != "$EXPECTED_SHA" ]; then
