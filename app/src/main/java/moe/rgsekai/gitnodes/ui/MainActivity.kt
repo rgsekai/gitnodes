@@ -377,9 +377,6 @@ class MainActivity : AppCompatActivity() {
                 if (configStore.profileUsername != detected) {
                     configStore.profileUsername = detected
                     refreshProfileRepos()
-                    if (configStore.favoriteRepos.isEmpty()) {
-                        syncStarredIntoFavorites(showToast = false)
-                    }
                     refreshNotificationCenter(showSpinner = false)
                 }
             }
@@ -606,34 +603,9 @@ class MainActivity : AppCompatActivity() {
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
             showAddFavoriteDialog()
         }
-        quick.importStarredButton.setOnClickListener { view ->
-            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            syncStarredIntoFavorites(showToast = true)
-        }
 
         refreshFavoritesList()
         refreshProfileRepos()
-        if (configStore.favoriteRepos.isEmpty() &&
-            (configStore.profileUsername.isNotBlank() || configStore.hasApiToken())
-        ) {
-            syncStarredIntoFavorites(showToast = false)
-        }
-    }
-
-    private fun syncStarredIntoFavorites(showToast: Boolean) {
-        notificationRepository.fetchStarredRepositories { starred ->
-            if (starred.isNotEmpty()) {
-                configStore.favoriteRepos = (configStore.favoriteRepos + starred).distinct()
-                refreshFavoritesList()
-            }
-            if (showToast) {
-                Toast.makeText(
-                    this,
-                    getString(R.string.home_starred_synced, starred.size),
-                    Toast.LENGTH_SHORT
-                ).show()
-            }
-        }
     }
 
     private fun refreshProfileRepos() {

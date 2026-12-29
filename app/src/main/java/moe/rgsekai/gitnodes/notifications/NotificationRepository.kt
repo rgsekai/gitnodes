@@ -72,29 +72,6 @@ class NotificationRepository(
         }
     }
 
-    fun fetchStarredRepositories(callback: (List<String>) -> Unit) {
-        val config = configStore.getConfig()
-        val token = configStore.apiToken
-        val username = configStore.profileUsername
-
-        val apiUri = when {
-            token.isNotBlank() -> config.buildAuthUserStarredApiUri()
-            username.isNotBlank() -> config.buildUserStarredApiUri(username)
-            else -> null
-        }
-
-        if (apiUri == null) {
-            mainHandler.post { callback(emptyList()) }
-            return
-        }
-
-        executor.execute {
-            val body = httpGet(apiUri, token)
-            val repos = if (body != null) parseRepoFullNames(body) else emptyList()
-            mainHandler.post { callback(repos) }
-        }
-    }
-
     fun fetchAll(
         workflowsOnly: Boolean = false,
         callback: (NotificationFeedResult) -> Unit

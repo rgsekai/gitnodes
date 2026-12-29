@@ -607,13 +607,6 @@
                     android:textColor="?attr/colorOnSurface" />
 
                 <com.google.android.material.button.MaterialButton
-                    android:id="@+id/importStarredButton"
-                    style="@style/Widget.Material3.Button.TextButton"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:text="@string/home_import_starred" />
-
-                <com.google.android.material.button.MaterialButton
                     android:id="@+id/addFavoriteButton"
                     style="@style/Widget.Material3.Button.TextButton"
                     android:layout_width="wrap_content"
