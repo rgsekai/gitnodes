@@ -41,6 +41,9 @@ class NotificationRepository(
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val knownWorkflowStates = ConcurrentHashMap<String, String>()
+    @Volatile private var cachedRepoScopeKey: String = ""
+    @Volatile private var cachedRepoList: List<String> = emptyList()
+    @Volatile private var cachedRepoFetchedAtMs: Long = 0L
 
     init {
         ensureNotificationChannel()
@@ -92,7 +95,10 @@ class NotificationRepository(
         }
     }
 
-    fun fetchAll(callback: (NotificationFeedResult) -> Unit) {
+    fun fetchAll(
+        workflowsOnly: Boolean = false,
+        callback: (NotificationFeedResult) -> Unit
+    ) {
         if (!configStore.isNotificationsMasterEnabled) {
             mainHandler.post {
                 callback(
@@ -127,15 +133,37 @@ class NotificationRepository(
             val token = configStore.apiToken
             val watched = configStore.watchedRepos.distinct()
             val username = configStore.profileUsername
+            val scopeKey = "${token.hashCode()}|$username"
+            val now = System.currentTimeMillis()
             val repos = when {
                 watched.isNotEmpty() -> watched.take(5)
-                token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token).take(4)
-                username.isNotBlank() -> fetchPublicUserReposSync(config, username).take(4)
+                scopeKey == cachedRepoScopeKey &&
+                    cachedRepoList.isNotEmpty() &&
+                    (now - cachedRepoFetchedAtMs) < REPOS_CACHE_TTL_MS -> cachedRepoList
+                token.isNotBlank() -> fetchAuthenticatedUserReposSync(config, token) {
+                    rateLimited = true
+                }.take(4).also {
+                    if (it.isNotEmpty()) {
+                        cachedRepoScopeKey = scopeKey
+                        cachedRepoList = it
+                        cachedRepoFetchedAtMs = now
+                    }
+                }
+                username.isNotBlank() -> fetchPublicUserReposSync(config, username) {
+                    rateLimited = true
+                }.take(4).also {
+                    if (it.isNotEmpty()) {
+                        cachedRepoScopeKey = scopeKey
+                        cachedRepoList = it
+                        cachedRepoFetchedAtMs = now
+                    }
+                }
                 else -> emptyList()
             }
 
             if (configStore.isLiveWorkflowsEnabled) {
-                for (slug in repos) {
+                val workflowRepoLimit = if (token.isBlank() && workflowsOnly) 2 else repos.size
+                for (slug in repos.take(workflowRepoLimit)) {
                     val runs = fetchWorkflowRuns(config, slug, token) { rateLimited = true }
                     for (item in runs) {
                         if (item.status == NotificationStatus.IN_PROGRESS || item.status == NotificationStatus.QUEUED) {
@@ -146,27 +174,30 @@ class NotificationRepository(
                 }
             }
 
-            if (token.isNotBlank() &&
-                (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled)
-            ) {
-                collected.addAll(fetchInboxNotifications(config, token))
-            }
-
-            if (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled) {
-                for (slug in repos.take(3)) {
-                    collected.addAll(fetchRepoEvents(config, slug, token))
+            if (!workflowsOnly) {
+                val detailRepoLimit = if (token.isBlank()) 2 else 3
+                if (token.isNotBlank() &&
+                    (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled)
+                ) {
+                    collected.addAll(fetchInboxNotifications(config, token))
                 }
-            }
 
-            if (configStore.isOtherNotificationsEnabled) {
-                for (slug in repos.take(3)) {
-                    collected.addAll(fetchRepoCommits(config, slug, token))
+                if (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled) {
+                    for (slug in repos.take(detailRepoLimit)) {
+                        collected.addAll(fetchRepoEvents(config, slug, token))
+                    }
                 }
-            }
 
-            if (configStore.isReleaseAlertsEnabled) {
-                for (slug in repos.take(3)) {
-                    fetchLatestRelease(config, slug, token)?.let { collected.add(it) }
+                if (configStore.isOtherNotificationsEnabled) {
+                    for (slug in repos.take(detailRepoLimit)) {
+                        collected.addAll(fetchRepoCommits(config, slug, token))
+                    }
+                }
+
+                if (configStore.isReleaseAlertsEnabled) {
+                    for (slug in repos.take(detailRepoLimit)) {
+                        fetchLatestRelease(config, slug, token)?.let { collected.add(it) }
+                    }
                 }
             }
 
@@ -187,15 +218,23 @@ class NotificationRepository(
         }
     }
 
-    private fun fetchAuthenticatedUserReposSync(config: AppConfig, token: String): List<String> {
+    private fun fetchAuthenticatedUserReposSync(
+        config: AppConfig,
+        token: String,
+        onRateLimited: () -> Unit = {}
+    ): List<String> {
         val apiUri = config.buildAuthUserReposApiUri() ?: return emptyList()
-        val body = httpGet(apiUri, token) ?: return emptyList()
+        val body = httpGet(apiUri, token, onRateLimited) ?: return emptyList()
         return parseRepoFullNames(body)
     }
 
-    private fun fetchPublicUserReposSync(config: AppConfig, username: String): List<String> {
+    private fun fetchPublicUserReposSync(
+        config: AppConfig,
+        username: String,
+        onRateLimited: () -> Unit = {}
+    ): List<String> {
         val apiUri = config.buildUserReposApiUri(username) ?: return emptyList()
-        val body = httpGet(apiUri, "") ?: return emptyList()
+        val body = httpGet(apiUri, "", onRateLimited) ?: return emptyList()
         return parseRepoFullNames(body)
     }
 
@@ -698,5 +737,6 @@ class NotificationRepository(
 
     companion object {
         const val CHANNEL_ID = "gitnodes_live_events"
+        private const val REPOS_CACHE_TTL_MS = 300_000L
     }
 }

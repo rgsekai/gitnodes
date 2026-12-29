@@ -99,8 +99,7 @@ class MainActivity : AppCompatActivity() {
                 configStore.isLivePollingEnabled
             ) {
                 refreshNotificationCenter(showSpinner = false)
-                val interval = if (currentTab == TabPage.CENTER) LIVE_POLL_INTERVAL_MS else BACKGROUND_TAB_POLL_MS
-                pollHandler.postDelayed(this, interval)
+                pollHandler.postDelayed(this, nextPollIntervalMs())
             }
         }
     }
@@ -848,14 +847,16 @@ class MainActivity : AppCompatActivity() {
         if (showSpinner) {
             nc.notifSwipeRefresh.isRefreshing = true
         }
-        notificationRepository.fetchAll { result ->
+        notificationRepository.fetchAll(workflowsOnly = !showSpinner) { result ->
             nc.notifSwipeRefresh.isRefreshing = false
-            cachedNotifications = result.items
+            if (result.items.isNotEmpty() || !result.rateLimited || cachedNotifications.isEmpty()) {
+                cachedNotifications = result.items
+            }
             applyNotificationFilter(
                 apiConfigured = result.apiConfigured,
                 rateLimited = result.rateLimited
             )
-            updateCenterTabBadge(result.items)
+            updateCenterTabBadge(cachedNotifications)
             if (result.hasActiveWorkflows &&
                 configStore.isNotificationsMasterEnabled &&
                 configStore.isLiveWorkflowsEnabled &&
@@ -946,8 +947,17 @@ class MainActivity : AppCompatActivity() {
             configStore.isLiveWorkflowsEnabled &&
             configStore.isLivePollingEnabled
         ) {
-            val interval = if (currentTab == TabPage.CENTER) LIVE_POLL_INTERVAL_MS else BACKGROUND_TAB_POLL_MS
-            pollHandler.postDelayed(pollRunnable, interval)
+            pollHandler.postDelayed(pollRunnable, nextPollIntervalMs())
+        }
+    }
+
+    private fun nextPollIntervalMs(): Long {
+        val authenticated = configStore.hasApiToken()
+        return when {
+            currentTab == TabPage.CENTER && authenticated -> LIVE_POLL_INTERVAL_MS
+            currentTab == TabPage.CENTER -> UNAUTH_LIVE_POLL_INTERVAL_MS
+            authenticated -> BACKGROUND_TAB_POLL_MS
+            else -> UNAUTH_BACKGROUND_POLL_INTERVAL_MS
         }
     }
 
@@ -1218,7 +1228,9 @@ class MainActivity : AppCompatActivity() {
     }
 
     companion object {
-        private const val LIVE_POLL_INTERVAL_MS = 10_000L
-        private const val BACKGROUND_TAB_POLL_MS = 30_000L
+        private const val LIVE_POLL_INTERVAL_MS = 15_000L
+        private const val BACKGROUND_TAB_POLL_MS = 45_000L
+        private const val UNAUTH_LIVE_POLL_INTERVAL_MS = 35_000L
+        private const val UNAUTH_BACKGROUND_POLL_INTERVAL_MS = 90_000L
     }
 }
