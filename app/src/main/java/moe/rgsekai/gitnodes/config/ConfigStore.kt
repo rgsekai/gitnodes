@@ -5,6 +5,7 @@ import android.content.SharedPreferences
 import android.net.Uri
 import androidx.appcompat.app.AppCompatDelegate
 import moe.rgsekai.gitnodes.BuildConfig
+import moe.rgsekai.gitnodes.security.SecretTokenStore
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -14,6 +15,7 @@ class ConfigStore(context: Context) {
         context.getSharedPreferences(PREFS_CONFIG, Context.MODE_PRIVATE)
     private val settingsPrefs: SharedPreferences =
         context.getSharedPreferences(PREFS_SETTINGS, Context.MODE_PRIVATE)
+    private val secretTokenStore = SecretTokenStore(context)
 
     fun getConfig(): AppConfig {
         val rawScheme = configPrefs.getString(KEY_SCHEME, null) ?: BuildConfig.GITNODES_SCHEME
@@ -235,8 +237,32 @@ class ConfigStore(context: Context) {
         }
 
     var apiToken: String
-        get() = settingsPrefs.getString(PREF_API_TOKEN, "").orEmpty()
-        set(value) = settingsPrefs.edit().putString(PREF_API_TOKEN, value.trim()).apply()
+        get() {
+            val legacy = settingsPrefs.getString(PREF_API_TOKEN, "").orEmpty()
+            if (legacy.isNotBlank()) {
+                secretTokenStore.saveToken(legacy)
+                settingsPrefs.edit().remove(PREF_API_TOKEN).apply()
+            }
+            return secretTokenStore.getToken()
+        }
+        set(value) {
+            settingsPrefs.edit().remove(PREF_API_TOKEN).apply()
+            secretTokenStore.saveToken(value)
+        }
+
+    fun hasApiToken(): Boolean {
+        val legacy = settingsPrefs.getString(PREF_API_TOKEN, "").orEmpty()
+        if (legacy.isNotBlank()) {
+            secretTokenStore.saveToken(legacy)
+            settingsPrefs.edit().remove(PREF_API_TOKEN).apply()
+        }
+        return secretTokenStore.hasToken()
+    }
+
+    fun clearApiToken() {
+        settingsPrefs.edit().remove(PREF_API_TOKEN).apply()
+        secretTokenStore.clearToken()
+    }
 
     var profileUsername: String
         get() = settingsPrefs.getString(PREF_PROFILE_USERNAME, "").orEmpty()

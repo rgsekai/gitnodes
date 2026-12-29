@@ -16,12 +16,14 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.Editable
+import android.text.InputType
 import android.text.TextWatcher
 import android.view.HapticFeedbackConstants
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -29,6 +31,7 @@ import android.webkit.WebView
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.enableEdgeToEdge
@@ -712,11 +715,48 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showNotificationSettingsDialog() {
-        val pad = (20 * resources.displayMetrics.density).toInt()
+        val density = resources.displayMetrics.density
+        val pad = (20 * density).toInt()
         val container = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(pad, pad / 2, pad, pad / 2)
         }
+
+        val guideCard = com.google.android.material.card.MaterialCardView(this).apply {
+            radius = 12 * density
+            cardElevation = 0f
+            setCardBackgroundColor(
+                MaterialColors.getColor(this, com.google.android.material.R.attr.colorSurfaceContainerHighest)
+            )
+            val cardMargin = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                bottomMargin = (12 * density).toInt()
+            }
+            layoutParams = cardMargin
+        }
+        val guideInner = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            val innerPad = (12 * density).toInt()
+            setPadding(innerPad, innerPad, innerPad, innerPad)
+        }
+        val guideTitle = TextView(this).apply {
+            text = getString(R.string.notif_token_guide_title)
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_TitleSmall)
+            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorPrimary))
+        }
+        val guideBody = TextView(this).apply {
+            text = getString(R.string.notif_token_guide_body)
+            setTextAppearance(com.google.android.material.R.style.TextAppearance_Material3_BodySmall)
+            setTextColor(MaterialColors.getColor(this, com.google.android.material.R.attr.colorOnSurfaceVariant))
+            val topPad = (4 * density).toInt()
+            setPadding(0, topPad, 0, 0)
+        }
+        guideInner.addView(guideTitle)
+        guideInner.addView(guideBody)
+        guideCard.addView(guideInner)
+        container.addView(guideCard)
 
         fun addToggle(labelRes: Int, initial: Boolean, onChanged: (Boolean) -> Unit): MaterialSwitch {
             return MaterialSwitch(this).apply {
@@ -767,9 +807,12 @@ class MainActivity : AppCompatActivity() {
             hint = getString(R.string.notif_watched_repos_hint)
             setText(configStore.watchedRepos.joinToString(", "))
         }
+        val hasSavedToken = configStore.hasApiToken()
         val tokenInput = EditText(this).apply {
-            hint = getString(R.string.notif_api_token_hint)
-            setText(configStore.apiToken)
+            hint = getString(
+                if (hasSavedToken) R.string.notif_api_token_saved_hint else R.string.notif_api_token_hint
+            )
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
             setSingleLine(true)
         }
         container.addView(watchedInput)
@@ -779,7 +822,7 @@ class MainActivity : AppCompatActivity() {
             addView(container)
         }
 
-        MaterialAlertDialogBuilder(this)
+        val builder = MaterialAlertDialogBuilder(this)
             .setTitle(R.string.notif_settings_dialog_title)
             .setView(scrollView)
             .setPositiveButton(R.string.save) { _, _ ->
@@ -787,12 +830,29 @@ class MainActivity : AppCompatActivity() {
                     .split(",")
                     .mapNotNull { ConfigStore.sanitizeRepoSlug(it)?.takeIf { s -> s.isNotEmpty() } }
                 configStore.watchedRepos = repos
-                configStore.apiToken = tokenInput.text?.toString().orEmpty()
+                val enteredToken = tokenInput.text?.toString().orEmpty().trim()
+                if (enteredToken.isNotEmpty()) {
+                    configStore.apiToken = enteredToken
+                }
                 refreshNotificationCenter(showSpinner = true)
                 startLivePollingIfEnabled()
             }
             .setNegativeButton(R.string.cancel, null)
-            .show()
+
+        if (hasSavedToken) {
+            builder.setNeutralButton(R.string.notif_clear_token) { _, _ ->
+                configStore.clearApiToken()
+                Toast.makeText(this, R.string.notif_token_cleared, Toast.LENGTH_SHORT).show()
+                refreshNotificationCenter(showSpinner = true)
+            }
+        }
+
+        val dialog = builder.create()
+        dialog.window?.setFlags(
+            WindowManager.LayoutParams.FLAG_SECURE,
+            WindowManager.LayoutParams.FLAG_SECURE
+        )
+        dialog.show()
     }
 
     private fun refreshNotificationCenter(showSpinner: Boolean) {

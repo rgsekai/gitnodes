@@ -178,6 +178,7 @@ class SettingsActivity : AppCompatActivity() {
             CookieManager.getInstance().removeAllCookies(null)
             CookieManager.getInstance().flush()
             WebStorage.getInstance().deleteAllData()
+            configStore.clearApiToken()
             setResult(RESULT_OK)
             Toast.makeText(this, R.string.settings_signed_out, Toast.LENGTH_SHORT).show()
         }

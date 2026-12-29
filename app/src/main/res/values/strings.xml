@@ -72,7 +72,7 @@
     <string name="notif_toggle_prs">Pull Requests</string>
     <string name="notif_toggle_other">Other Notifications &amp; Events</string>
     <string name="notif_toggle_releases">Releases</string>
-    <string name="notif_toggle_live_poll">Live Auto-Refresh (20s)</string>
+    <string name="notif_toggle_live_poll">Live Auto-Refresh (10s)</string>
     <string name="notif_filter_all">All</string>
     <string name="notif_filter_workflows">Workflows</string>
     <string name="notif_filter_issues_prs">Issues &amp; PRs</string>
@@ -90,7 +90,12 @@
     <string name="notif_empty_none">No notifications or workflow runs found.</string>
     <string name="notif_config_title">Notification Center Config</string>
     <string name="notif_watched_repos_hint">Watched Repos (comma-separated owner/repo)</string>
-    <string name="notif_api_token_hint">Optional Personal Access Token (for private inbox/workflows)</string>
+    <string name="notif_api_token_hint">Personal Access Token (hidden, stored encrypted)</string>
+    <string name="notif_api_token_saved_hint">Token saved in Keystore (enter new to replace)</string>
+    <string name="notif_clear_token">Clear Saved Token</string>
+    <string name="notif_token_cleared">Encrypted token removed.</string>
+    <string name="notif_token_guide_title">Why a Token is Needed</string>
+    <string name="notif_token_guide_body">WebView login cookies only work on the web tabs. The REST API requires a Personal Access Token (PAT) for Inbox alerts, private repos, and private live workflows.\n\nHow to add:\n1. Open Settings → Developer settings → Personal access tokens.\n2. Generate a token with notifications, repo, and actions:read scopes.\n3. Paste it below. It is encrypted with Android Keystore, hidden from view, excluded from backups, and never shown again.</string>
     <string name="notif_channel_name">GitNodes Live &amp; Alerts</string>
     <string name="notif_channel_desc">Live workflow completions and repository notifications</string>
     <string name="notif_workflow_succeeded">Workflow succeeded on %1$s</string>
