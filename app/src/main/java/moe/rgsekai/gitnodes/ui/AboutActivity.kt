@@ -34,6 +34,11 @@ class AboutActivity : AppCompatActivity() {
         }
 
         configStore = (application as GitNodesApp).configStore
+        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (isDark && configStore.isOledDarkEnabled) {
+            binding.aboutRoot.setBackgroundColor(android.graphics.Color.BLACK)
+        }
         val config = configStore.getConfig()
 
         binding.toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)

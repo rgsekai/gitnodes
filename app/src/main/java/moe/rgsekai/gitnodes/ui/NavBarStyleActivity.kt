@@ -28,6 +28,11 @@ class NavBarStyleActivity : AppCompatActivity() {
         }
 
         configStore = (application as GitNodesApp).configStore
+        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        if (isDark && configStore.isOledDarkEnabled) {
+            binding.navbarStyleRoot.setBackgroundColor(android.graphics.Color.BLACK)
+        }
 
         binding.toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
         binding.toolbar.setNavigationOnClickListener { finish() }

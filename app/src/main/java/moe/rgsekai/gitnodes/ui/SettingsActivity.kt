@@ -1,6 +1,8 @@
 package moe.rgsekai.gitnodes.ui
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.os.Bundle
 import android.view.View
 import android.webkit.CookieManager
@@ -13,6 +15,7 @@ import androidx.appcompat.app.AppCompatActivity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
+import com.google.android.material.color.MaterialColors
 import moe.rgsekai.gitnodes.BuildConfig
 import moe.rgsekai.gitnodes.GitNodesApp
 import moe.rgsekai.gitnodes.R
@@ -53,6 +56,18 @@ class SettingsActivity : AppCompatActivity() {
 
         bindState()
         bindListeners()
+        applyOledSurface()
+    }
+
+    private fun applyOledSurface() {
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val bg = if (isDark && configStore.isOledDarkEnabled) {
+            Color.BLACK
+        } else {
+            MaterialColors.getColor(binding.settingsRoot, android.R.attr.colorBackground)
+        }
+        binding.settingsRoot.setBackgroundColor(bg)
     }
 
     private fun bindState() {
@@ -127,6 +142,7 @@ class SettingsActivity : AppCompatActivity() {
 
         binding.switchOledDark.setOnCheckedChangeListener { _, isChecked ->
             configStore.isOledDarkEnabled = isChecked
+            applyOledSurface()
             setResult(RESULT_OK)
         }
 

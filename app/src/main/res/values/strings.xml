@@ -180,7 +180,7 @@
     <string name="settings_hide_bar_on_scroll">Hide Bar on Scroll</string>
     <string name="settings_hide_banners">Hide Configured Promo Banners</string>
     <string name="settings_hide_banners_summary">Inject hide_banners.js using configured CSS selectors</string>
-    <string name="settings_oled_dark">OLED Pure-Black Overrides</string>
+    <string name="settings_oled_dark">AMOLED Pure-Black</string>
     <string name="settings_oled_dark_summary">Inject oled_dark.css in dark mode (disable if layout breaks)</string>
     <string name="settings_section_security">Security &amp; Session</string>
     <string name="settings_biometric_lock">Biometric App Lock</string>

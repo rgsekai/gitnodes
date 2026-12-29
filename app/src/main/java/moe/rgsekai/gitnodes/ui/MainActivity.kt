@@ -267,6 +267,20 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyTabBarStyle() {
         val density = resources.displayMetrics.density
+        val isDark = (resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) ==
+            android.content.res.Configuration.UI_MODE_NIGHT_YES
+        val bgColor = if (isDark && configStore.isOledDarkEnabled) {
+            android.graphics.Color.BLACK
+        } else {
+            com.google.android.material.color.MaterialColors.getColor(
+                binding.rootContainer,
+                android.R.attr.colorBackground
+            )
+        }
+        binding.rootContainer.setBackgroundColor(bgColor)
+        binding.quickHubView.root.setBackgroundColor(bgColor)
+        binding.notificationCenterView.root.setBackgroundColor(bgColor)
+
         binding.orbitBottomBar.setStyle(configStore.navbarStyle, lastBottomInsetPx)
         if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
             binding.orbitBottomBar.setBarHidden(false, animate = false)

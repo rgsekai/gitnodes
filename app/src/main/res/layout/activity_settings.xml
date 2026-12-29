@@ -94,6 +94,13 @@
                             android:text="@string/settings_theme_dark" />
                     </com.google.android.material.button.MaterialButtonToggleGroup>
 
+                    <com.google.android.material.materialswitch.MaterialSwitch
+                        android:id="@+id/switchOledDark"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginBottom="8dp"
+                        android:text="@string/settings_oled_dark" />
+
                     <com.google.android.material.divider.MaterialDivider
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -311,14 +318,7 @@
                             android:id="@+id/switchHideBanners"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginBottom="6dp"
                             android:text="@string/settings_hide_banners" />
-
-                        <com.google.android.material.materialswitch.MaterialSwitch
-                            android:id="@+id/switchOledDark"
-                            android:layout_width="match_parent"
-                            android:layout_height="wrap_content"
-                            android:text="@string/settings_oled_dark" />
                     </LinearLayout>
                 </LinearLayout>
             </com.google.android.material.card.MaterialCardView>
