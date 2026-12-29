@@ -243,7 +243,7 @@ class MainActivity : AppCompatActivity() {
             val now = System.currentTimeMillis()
             if (now - lastForegroundPollMs >= 20_000L) {
                 lastForegroundPollMs = now
-                refreshNotificationCenter(showSpinner = false)
+                pollHandler.postDelayed({ refreshNotificationCenter(showSpinner = false) }, 1500L)
             }
             startLivePollingIfEnabled()
         }
@@ -476,7 +476,6 @@ class MainActivity : AppCompatActivity() {
                     tab.pendingRestoreScrollY = -1
                     pendingRestoreScrollY = -1
                 }
-                wv.postDelayed({ captureTabPreview(tab) }, 220L)
                 persistBrowserTabs()
             },
             onMainFrameError = {
@@ -1046,18 +1045,14 @@ class MainActivity : AppCompatActivity() {
                 R.id.nav_home -> {
                     val wasHome = currentTab == TabPage.HOME_WEB
                     switchTab(TabPage.HOME_WEB, updateNavSelection = false)
-                    val targetUri = if (!wasHome) {
-                        parseSafeUrl(configStore.lastHomeUrl) ?: config.baseUri()
-                    } else {
-                        config.baseUri()
-                    }
-                    if (targetUri != null) {
-                        hideOfflineView()
-                        if (!wasHome && webView?.url == targetUri.toString()) {
-                            webView?.scrollTo(0, configStore.lastHomeScrollY)
-                        } else {
-                            pendingRestoreScrollY = if (!wasHome) configStore.lastHomeScrollY else 0
-                            webView?.loadUrl(targetUri.toString())
+                    val homeTab = browserTabs.firstOrNull { it.id != PROFILE_TAB_ID } ?: browserTabs.firstOrNull()
+                    if (!wasHome && homeTab != null) {
+                        switchToBrowserTab(homeTab)
+                    } else if (wasHome) {
+                        config.baseUri()?.let { uri ->
+                            hideOfflineView()
+                            pendingRestoreScrollY = 0
+                            webView?.loadUrl(uri.toString())
                         }
                     }
                     true
@@ -1073,22 +1068,28 @@ class MainActivity : AppCompatActivity() {
                 R.id.nav_profile -> {
                     val wasProfile = currentTab == TabPage.PROFILE_WEB
                     switchTab(TabPage.PROFILE_WEB, updateNavSelection = false)
-                    val savedProfileUri = if (!wasProfile) parseSafeUrl(configStore.lastProfileUrl) else null
-                    if (savedProfileUri != null) {
+                    val existingProfileTab = browserTabs.firstOrNull { it.id == PROFILE_TAB_ID }
+                    if (!wasProfile && existingProfileTab != null && existingProfileTab.webView != null) {
                         hideOfflineView()
-                        if (webView?.url == savedProfileUri.toString()) {
-                            webView?.scrollTo(0, configStore.lastProfileScrollY)
-                        } else {
-                            pendingRestoreScrollY = configStore.lastProfileScrollY
-                            webView?.loadUrl(savedProfileUri.toString())
-                        }
+                        switchToBrowserTab(existingProfileTab)
                     } else {
-                        val savedUser = configStore.profileUsername
-                        if (savedUser.isNotBlank()) {
-                            config.buildProfileUri(savedUser)?.let { uri ->
+                        val savedProfileUri = if (!wasProfile) parseSafeUrl(configStore.lastProfileUrl) else null
+                        val targetUri = savedProfileUri ?: configStore.profileUsername.takeIf { it.isNotBlank() }?.let {
+                            config.buildProfileUri(it)
+                        }
+                        if (targetUri != null) {
+                            val profileTab = existingProfileTab ?: BrowserTab(
+                                id = PROFILE_TAB_ID,
+                                url = targetUri.toString(),
+                                title = getString(R.string.nav_profile),
+                                scrollY = if (!wasProfile) configStore.lastProfileScrollY else 0
+                            ).also { browserTabs.add(it) }
+                            val needsLoad = profileTab.webView == null || wasProfile
+                            switchToBrowserTab(profileTab)
+                            if (needsLoad) {
                                 hideOfflineView()
-                                pendingRestoreScrollY = 0
-                                webView?.loadUrl(uri.toString())
+                                profileTab.pendingRestoreScrollY = if (!wasProfile) configStore.lastProfileScrollY else 0
+                                profileTab.webView?.loadUrl(targetUri.toString())
                             }
                         } else {
                             val wv = webView
@@ -1100,9 +1101,15 @@ class MainActivity : AppCompatActivity() {
                                     if (detected.isNotEmpty() && detected != "null") {
                                         configStore.profileUsername = detected
                                         config.buildProfileUri(detected)?.let { uri ->
+                                            val profileTab = existingProfileTab ?: BrowserTab(
+                                                id = PROFILE_TAB_ID,
+                                                url = uri.toString(),
+                                                title = getString(R.string.nav_profile)
+                                            ).also { browserTabs.add(it) }
+                                            switchToBrowserTab(profileTab)
                                             hideOfflineView()
-                                            pendingRestoreScrollY = 0
-                                            wv.loadUrl(uri.toString())
+                                            profileTab.pendingRestoreScrollY = 0
+                                            profileTab.webView?.loadUrl(uri.toString())
                                         }
                                     } else {
                                         showSetUsernameDialog()
@@ -1776,5 +1783,6 @@ class MainActivity : AppCompatActivity() {
         private const val UNAUTH_LIVE_POLL_INTERVAL_MS = 25_000L
         private const val UNAUTH_BACKGROUND_POLL_INTERVAL_MS = 45_000L
         private const val MAX_LIVE_WEBVIEWS = 6
+        private const val PROFILE_TAB_ID = "tab_profile_pinned"
     }
 }
