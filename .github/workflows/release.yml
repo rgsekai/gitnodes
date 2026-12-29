@@ -46,12 +46,12 @@ jobs:
 
       - name: Decode release keystore
         env:
-          KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
+          ORBIT_KEYSTORE_BASE64: ${{ secrets.ORBIT_KEYSTORE_BASE64 }}
         run: |
-          if [ -n "${KEYSTORE_B64}" ]; then
-            KEYSTORE_TMP="${RUNNER_TEMP}/gitnodes-release.jks"
-            echo "${KEYSTORE_B64}" | base64 --decode > "$KEYSTORE_TMP"
-            echo "KEYSTORE_PATH=$KEYSTORE_TMP" >> "$GITHUB_ENV"
+          if [ -n "${ORBIT_KEYSTORE_BASE64}" ]; then
+            KS_PATH="${{ runner.temp }}/gitnodes.jks"
+            printf '%s' "${ORBIT_KEYSTORE_BASE64}" | base64 --decode > "$KS_PATH"
+            echo "ORBIT_KEYSTORE_PATH=$KS_PATH" >> "$GITHUB_ENV"
           fi
 
       - name: Build release APK
@@ -60,17 +60,14 @@ jobs:
           GITNODES_DOCS_HOST: ${{ vars.GITNODES_DOCS_HOST }}
           GITNODES_NAV_PATHS: ${{ vars.GITNODES_NAV_PATHS }}
           GITNODES_BANNER_SELECTORS: ${{ vars.GITNODES_BANNER_SELECTORS }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          ORBIT_KEYSTORE_PASSWORD: ${{ secrets.ORBIT_KEYSTORE_PASSWORD }}
+          ORBIT_KEY_ALIAS: ${{ secrets.ORBIT_KEY_ALIAS }}
+          ORBIT_KEY_PASSWORD: ${{ secrets.ORBIT_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
 
       - name: Cleanup temporary keystore
         if: always()
-        run: |
-          if [ -n "${KEYSTORE_PATH:-}" ] && [ -f "${KEYSTORE_PATH}" ]; then
-            rm -f "${KEYSTORE_PATH}"
-          fi
+        run: rm -f "${{ runner.temp }}/gitnodes.jks"
 
       - name: Package APK and SHA-256 checksum
         run: |

@@ -114,13 +114,17 @@ android {
     }
 
     signingConfigs {
-        val storeFilePath = System.getenv("KEYSTORE_PATH")
+        val storeFilePath = System.getenv("ORBIT_KEYSTORE_PATH")
+            ?: System.getenv("KEYSTORE_PATH")
             ?: keystoreProps.getProperty("storeFile")
-        val storePass = System.getenv("KEYSTORE_PASSWORD")
+        val storePass = System.getenv("ORBIT_KEYSTORE_PASSWORD")
+            ?: System.getenv("KEYSTORE_PASSWORD")
             ?: keystoreProps.getProperty("storePassword")
-        val alias = System.getenv("KEY_ALIAS")
+        val alias = System.getenv("ORBIT_KEY_ALIAS")
+            ?: System.getenv("KEY_ALIAS")
             ?: keystoreProps.getProperty("keyAlias")
-        val keyPass = System.getenv("KEY_PASSWORD")
+        val keyPass = System.getenv("ORBIT_KEY_PASSWORD")
+            ?: System.getenv("KEY_PASSWORD")
             ?: keystoreProps.getProperty("keyPassword")
 
         if (!storeFilePath.isNullOrBlank() &&
@@ -148,10 +152,8 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            val releaseSigning = signingConfigs.findByName("release")
-            if (releaseSigning != null) {
-                signingConfig = releaseSigning
-            }
+            signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
         }
         debug {
             isMinifyEnabled = false
