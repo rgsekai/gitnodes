@@ -22,19 +22,33 @@ object ScriptInjector {
         if (hideBanners && config.bannerSelectors.isNotEmpty()) {
             injectHideBanners(context, webView, config.bannerSelectors)
         }
+        syncOledDarkCss(context, webView, oledDark)
+        injectDrawerObserverAndSafetyPadding(webView)
+    }
+
+    fun syncOledDarkCss(context: Context, webView: WebView, oledDark: Boolean) {
         val nightModeFlags = context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
         val isDark = nightModeFlags == Configuration.UI_MODE_NIGHT_YES
         if (oledDark && isDark) {
             injectOledDarkCss(context, webView)
+        } else {
+            removeOledDarkCss(webView)
         }
-        injectDrawerObserverAndSafetyPadding(webView)
     }
 
     private fun injectDrawerObserverAndSafetyPadding(webView: WebView) {
         val js = """
             (function() {
-                var oldStyle = document.getElementById('gitnodes-drawer-safety');
-                if (oldStyle) oldStyle.remove();
+                var styleId = 'gitnodes-drawer-safety';
+                var safetyEl = document.getElementById(styleId);
+                if (!safetyEl) {
+                    safetyEl = document.createElement('style');
+                    safetyEl.id = styleId;
+                    (document.head || document.documentElement).appendChild(safetyEl);
+                }
+                safetyEl.textContent =
+                    'body { padding-bottom: 84px !important; }\n' +
+                    'dialog[open], [role="dialog"][aria-modal="true"], .Overlay--visible { padding-bottom: 84px !important; }';
                 if (window.__gitnodesDrawerObserver) return;
                 var lastOpen = null;
                 var checkDrawer = function() {
@@ -107,6 +121,16 @@ object ScriptInjector {
                     (document.head || document.documentElement).appendChild(el);
                 }
                 el.textContent = '$escapedCss';
+            })();
+        """.trimIndent()
+        webView.evaluateJavascript(js, null)
+    }
+
+    private fun removeOledDarkCss(webView: WebView) {
+        val js = """
+            (function() {
+                var el = document.getElementById('gitnodes-oled-dark-style');
+                if (el) el.remove();
             })();
         """.trimIndent()
         webView.evaluateJavascript(js, null)

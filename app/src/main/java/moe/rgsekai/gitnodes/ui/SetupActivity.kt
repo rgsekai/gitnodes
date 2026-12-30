@@ -1,6 +1,8 @@
 package moe.rgsekai.gitnodes.ui
 
 import android.content.Intent
+import android.content.res.Configuration
+import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
@@ -54,6 +56,11 @@ class SetupActivity : AppCompatActivity() {
 
         populateFields(configStore.getConfig())
         setupListeners()
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        if (isDark && configStore.isOledDarkEnabled) {
+            binding.setupRoot.setBackgroundColor(Color.BLACK)
+        }
     }
 
     private fun populateFields(config: AppConfig) {

@@ -1,6 +1,7 @@
 package moe.rgsekai.gitnodes.ui
 
 import android.content.Context
+import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
 import android.transition.AutoTransition
@@ -50,8 +51,10 @@ class OrbitBottomBar @JvmOverloads constructor(
         private set
 
     private var bottomInsetPx: Int = 0
+    private var isOledDarkEnabled: Boolean = false
     private var isBarHidden: Boolean = false
     private var onTabSelectedListener: ((Int) -> Boolean)? = null
+    private var onBarHiddenChangedListener: ((Boolean) -> Unit)? = null
 
     private val barContainer = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
@@ -67,15 +70,20 @@ class OrbitBottomBar @JvmOverloads constructor(
         onTabSelectedListener = listener
     }
 
+    fun setOnBarHiddenChangedListener(listener: (Boolean) -> Unit) {
+        onBarHiddenChangedListener = listener
+    }
+
     fun selectTab(tabId: Int) {
         if (selectedTabId == tabId) return
         selectedTabId = tabId
         rebuild(animate = true)
     }
 
-    fun setStyle(style: Int, bottomInset: Int) {
+    fun setStyle(style: Int, bottomInset: Int, oledDark: Boolean = isOledDarkEnabled) {
         styleMode = style
         bottomInsetPx = bottomInset
+        isOledDarkEnabled = oledDark
         rebuild(animate = false)
         if (!isOverlayStyle()) {
             setBarHidden(false, animate = false)
@@ -85,6 +93,7 @@ class OrbitBottomBar @JvmOverloads constructor(
     fun setBarHidden(hidden: Boolean, animate: Boolean = true) {
         if (isBarHidden == hidden) return
         isBarHidden = hidden
+        onBarHiddenChangedListener?.invoke(hidden)
         val d = resources.displayMetrics.density
         val targetY = if (hidden) {
             (height.takeIf { it > 0 } ?: (104 * d).toInt()).toFloat() + (24 * d)
@@ -123,14 +132,25 @@ class OrbitBottomBar @JvmOverloads constructor(
         }
 
         val d = resources.displayMetrics.density
-        val surfaceContainer = MaterialColors.getColor(
-            this,
-            com.google.android.material.R.attr.colorSurfaceContainer
-        )
-        val scaffoldBg = MaterialColors.getColor(
-            this,
-            android.R.attr.colorBackground
-        )
+        val isDark = (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+            Configuration.UI_MODE_NIGHT_YES
+        val useOled = isDark && isOledDarkEnabled
+        val surfaceContainer = if (useOled) {
+            Color.rgb(10, 10, 10)
+        } else {
+            MaterialColors.getColor(
+                this,
+                com.google.android.material.R.attr.colorSurfaceContainer
+            )
+        }
+        val scaffoldBg = if (useOled) {
+            Color.BLACK
+        } else {
+            MaterialColors.getColor(
+                this,
+                android.R.attr.colorBackground
+            )
+        }
         val primary = MaterialColors.getColor(
             this,
             com.google.android.material.R.attr.colorPrimary

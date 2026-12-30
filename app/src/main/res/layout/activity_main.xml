@@ -98,6 +98,35 @@
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
+    <com.google.android.material.card.MaterialCardView
+        android:id="@+id/tabBarRevealPill"
+        android:layout_width="40dp"
+        android:layout_height="40dp"
+        android:layout_marginEnd="14dp"
+        android:layout_marginBottom="16dp"
+        android:alpha="0.9"
+        android:clickable="true"
+        android:contentDescription="@string/reveal_tab_bar"
+        android:focusable="true"
+        android:visibility="gone"
+        app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+        app:cardCornerRadius="20dp"
+        app:cardElevation="6dp"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:strokeColor="?attr/colorOutlineVariant"
+        app:strokeWidth="1dp">
+
+        <ImageView
+            android:layout_width="20dp"
+            android:layout_height="20dp"
+            android:layout_gravity="center"
+            android:contentDescription="@null"
+            android:rotation="180"
+            android:src="@drawable/ic_expand_more"
+            app:tint="?attr/colorOnSurface" />
+    </com.google.android.material.card.MaterialCardView>
+
     <moe.rgsekai.gitnodes.ui.OrbitBottomBar
         android:id="@+id/orbitBottomBar"
         android:layout_width="0dp"

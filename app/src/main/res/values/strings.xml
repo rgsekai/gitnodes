@@ -20,6 +20,7 @@
     <string name="nav_issues">Issues</string>
     <string name="nav_notifications">Alerts</string>
     <string name="nav_menu">Menu</string>
+    <string name="reveal_tab_bar">Show tab bar</string>
 
     <!-- Quick Tab -->
     <string name="quick_title">Quick</string>
@@ -29,6 +30,23 @@
     <string name="quick_username_hint">Username (e.g. octocat)</string>
     <string name="quick_profile_repos_empty">Set your Profile Username or API Token to load repositories for your ID.</string>
     <string name="quick_repo_filter_hint">Filter repositories…</string>
+    <string name="quick_universal_search_hint">Search people, devs, repos, or paste URL…</string>
+    <string name="quick_search_scope_all">All</string>
+    <string name="quick_search_scope_repos">Repos / Projects</string>
+    <string name="quick_search_scope_people">People / Devs</string>
+    <string name="quick_search_empty_prompt">Search developers by name or @handle, repositories by name or owner/repo, or paste any URL.</string>
+    <string name="quick_search_no_results">No matching people or repositories found.</string>
+    <string name="quick_search_rate_limited">API rate limit reached — use Web Search below or add a token in Center.</string>
+    <string name="quick_search_type_url">URL</string>
+    <string name="quick_search_type_repo">Repo</string>
+    <string name="quick_search_type_private_repo">Private</string>
+    <string name="quick_search_type_person">Profile</string>
+    <string name="quick_search_type_dev">Dev</string>
+    <string name="quick_search_type_org">Org</string>
+    <string name="quick_search_type_web">Web</string>
+    <string name="quick_search_direct_open">Open directly</string>
+    <string name="quick_search_web_fallback">Search \"%1$s\" on Web</string>
+    <string name="quick_search_open_url_failed">Could not open URL.</string>
     <string name="context_copy_url">Copy Link Address</string>
     <string name="context_url_copied">Link copied to clipboard.</string>
 
@@ -58,6 +76,9 @@
     <string name="home_favorites">Favorites</string>
     <string name="home_add_favorite">Add</string>
     <string name="home_pinned_toast">Pinned %1$s to Favorites</string>
+    <string name="repo_unpinned_toast">Removed %1$s from Favorites</string>
+    <string name="repo_favorite_add">Add %1$s to Favorites</string>
+    <string name="repo_favorite_remove">Favorited: %1$s (Tap to remove)</string>
     <string name="home_favorites_empty">Tap + Add to pin your favorite owner/repo shortcuts.</string>
     <string name="home_desktop_on">Desktop</string>
     <string name="home_desktop_off">Mobile</string>
@@ -251,6 +272,14 @@
     <string name="download_show_in_folder">Show in Folder</string>
     <string name="download_no_app">No app found to open this file.</string>
     <string name="download_preparing">Starting download…</string>
+    <string name="downloads_section_title">Downloads</string>
+    <string name="downloads_clear_history">Clear</string>
+    <string name="downloads_empty">No downloads yet. Artifact and file downloads will appear here.</string>
+    <string name="download_delete">Delete</string>
+    <string name="download_retry">Retry</string>
+    <string name="download_deleted_toast">Deleted %1$s</string>
+    <string name="download_removed_from_device">File removed from device</string>
+    <string name="download_file_missing">File is no longer available on device.</string>
     <string name="update_available_title">Update Available (%1$s)</string>
     <string name="update_available_message">A newer release (%1$s) is available. Open the releases page in your browser?</string>
     <string name="update_open_release">Open Release</string>

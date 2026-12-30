@@ -16,13 +16,18 @@ import android.webkit.URLUtil
 import android.webkit.WebView
 import android.widget.Toast
 import moe.rgsekai.gitnodes.R
+import org.json.JSONArray
 import org.json.JSONObject
+import java.io.BufferedInputStream
+import java.io.BufferedOutputStream
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.util.concurrent.Callable
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicLong
 
 enum class DownloadPhase {
     DOWNLOADING,
@@ -43,12 +48,28 @@ data class DownloadUiState(
     val savedUri: Uri? = null
 )
 
+data class DownloadHistoryItem(
+    val id: Long,
+    val fileName: String,
+    val mimeType: String,
+    val url: String,
+    val savedUri: String?,
+    val bytesDownloaded: Long,
+    val totalBytes: Long,
+    val phase: DownloadPhase,
+    val timestampMs: Long,
+    val canPause: Boolean = false
+)
+
 object DownloadHandler {
 
     private val executor = Executors.newSingleThreadExecutor()
+    private val parallelPool = Executors.newFixedThreadPool(4)
     private val mainHandler = Handler(Looper.getMainLooper())
 
     @Volatile private var listener: ((DownloadUiState?) -> Unit)? = null
+    @Volatile private var historyListener: ((List<DownloadHistoryItem>) -> Unit)? = null
+    @Volatile private var appContextRef: Context? = null
     @Volatile private var currentState: DownloadUiState? = null
 
     @Volatile private var activeTaskId: Long = 0L
@@ -62,6 +83,121 @@ object DownloadHandler {
     fun setListener(cb: ((DownloadUiState?) -> Unit)?) {
         listener = cb
         cb?.invoke(currentState)
+    }
+
+    fun setHistoryListener(context: Context, cb: ((List<DownloadHistoryItem>) -> Unit)?) {
+        appContextRef = context.applicationContext
+        historyListener = cb
+        if (cb != null) {
+            cb.invoke(getCombinedDownloadItems(context.applicationContext))
+        }
+    }
+
+    fun getCombinedDownloadItems(context: Context): List<DownloadHistoryItem> {
+        val appCtx = context.applicationContext
+        val history = loadHistory(appCtx)
+        val active = currentState
+        if (active != null && (active.phase == DownloadPhase.DOWNLOADING || active.phase == DownloadPhase.PAUSED)) {
+            val activeItem = DownloadHistoryItem(
+                id = active.id,
+                fileName = active.fileName,
+                mimeType = active.mimeType,
+                url = activeUrl,
+                savedUri = active.savedUri?.toString(),
+                bytesDownloaded = active.bytesDownloaded,
+                totalBytes = active.totalBytes,
+                phase = active.phase,
+                timestampMs = active.id,
+                canPause = active.canPause
+            )
+            return listOf(activeItem) + history.filterNot { it.id == active.id }
+        }
+        return history
+    }
+
+    fun isUriAvailableOnDevice(context: Context, savedUri: String?): Boolean {
+        if (savedUri.isNullOrBlank()) return false
+        val uri = Uri.parse(savedUri)
+        return try {
+            when (uri.scheme?.lowercase()) {
+                "content" -> context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { true } ?: false
+                "file" -> uri.path?.let { File(it).exists() } ?: false
+                else -> false
+            }
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    fun openHistoryItem(context: Context, item: DownloadHistoryItem) {
+        val uriStr = item.savedUri
+        if (uriStr.isNullOrBlank() || !isUriAvailableOnDevice(context, uriStr)) {
+            Toast.makeText(context, R.string.download_file_missing, Toast.LENGTH_SHORT).show()
+            notifyHistoryChanged(context.applicationContext)
+            return
+        }
+        val uri = Uri.parse(uriStr)
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, item.mimeType)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: Exception) {
+            val fallback = Intent(Intent.ACTION_VIEW).apply {
+                setDataAndType(uri, "*/*")
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+            }
+            try {
+                context.startActivity(fallback)
+            } catch (_: Exception) {
+                Toast.makeText(context, R.string.download_no_app, Toast.LENGTH_SHORT).show()
+            }
+        }
+    }
+
+    fun deleteHistoryItem(context: Context, item: DownloadHistoryItem) {
+        val appCtx = context.applicationContext
+        val uriStr = item.savedUri
+        if (!uriStr.isNullOrBlank()) {
+            val uri = Uri.parse(uriStr)
+            try {
+                when (uri.scheme?.lowercase()) {
+                    "content" -> appCtx.contentResolver.delete(uri, null, null)
+                    "file" -> uri.path?.let { File(it).delete() }
+                }
+            } catch (_: Exception) {
+                // Even if system deletion fails or file was already removed, still remove from history.
+            }
+        }
+        val updated = loadHistory(appCtx).filterNot { it.id == item.id }
+        saveHistory(appCtx, updated)
+        if (currentState?.id == item.id && currentState?.phase != DownloadPhase.DOWNLOADING) {
+            dismissCard()
+        }
+        Toast.makeText(context, context.getString(R.string.download_deleted_toast, item.fileName), Toast.LENGTH_SHORT).show()
+        notifyHistoryChanged(appCtx)
+    }
+
+    fun retryHistoryItem(context: Context, item: DownloadHistoryItem) {
+        if (!item.url.startsWith("https://", ignoreCase = true)) {
+            Toast.makeText(context, R.string.download_failed, Toast.LENGTH_SHORT).show()
+            return
+        }
+        enqueueDownload(
+            context = context,
+            webView = null,
+            url = item.url,
+            userAgent = activeUserAgent,
+            contentDisposition = null,
+            mimeType = item.mimeType
+        )
+    }
+
+    fun clearHistory(context: Context) {
+        val appCtx = context.applicationContext
+        saveHistory(appCtx, emptyList())
+        notifyHistoryChanged(appCtx)
     }
 
     fun dismissCard() {
@@ -78,6 +214,7 @@ object DownloadHandler {
         mimeType: String?
     ) {
         val appContext = context.applicationContext
+        appContextRef = appContext
         val rawUrl = url?.trim().orEmpty()
         if (rawUrl.isEmpty()) {
             Toast.makeText(context, R.string.download_failed, Toast.LENGTH_SHORT).show()
@@ -237,7 +374,9 @@ object DownloadHandler {
 
         executor.execute {
             var connection: HttpURLConnection? = null
+            val chunkFiles = mutableListOf<File>()
             try {
+                val initialHost = Uri.parse(url).host?.lowercase()
                 var currentUrl = url
                 var redirects = 0
                 while (true) {
@@ -245,9 +384,13 @@ object DownloadHandler {
                         instanceFollowRedirects = false
                         connectTimeout = 15_000
                         readTimeout = 20_000
-                        val cookies = CookieManager.getInstance().getCookie(currentUrl)
-                        if (!cookies.isNullOrBlank()) {
-                            setRequestProperty("Cookie", cookies)
+                        setRequestProperty("Accept-Encoding", "identity")
+                        val currentHost = Uri.parse(currentUrl).host?.lowercase()
+                        if (currentHost != null && currentHost == initialHost) {
+                            val cookies = CookieManager.getInstance().getCookie(currentUrl)
+                            if (!cookies.isNullOrBlank()) {
+                                setRequestProperty("Cookie", cookies)
+                            }
                         }
                         if (!userAgent.isNullOrBlank()) {
                             setRequestProperty("User-Agent", userAgent)
@@ -285,73 +428,137 @@ object DownloadHandler {
                 val totalBytes = if (contentLen > 0L) startOffset + contentLen else -1L
                 val serverMime = conn.contentType?.substringBefore(';')?.trim()
                     ?.takeIf { it.isNotBlank() } ?: mimeType
+                val acceptRanges = conn.getHeaderField("Accept-Ranges")?.lowercase().orEmpty()
+                val canParallel = !resume &&
+                    existingBytes == 0L &&
+                    code == HttpURLConnection.HTTP_OK &&
+                    contentLen >= PARALLEL_MIN_BYTES &&
+                    acceptRanges.contains("bytes")
 
-                var downloaded = startOffset
-                var lastUiPushMs = 0L
+                val savedUri: Uri?
+                val downloadedBytes: Long
 
-                conn.inputStream.use { input ->
-                    FileOutputStream(partFile, isRangeResume).use { output ->
-                        val buffer = ByteArray(16 * 1024)
-                        while (true) {
-                            if (cancelRequested) {
-                                partFile.delete()
-                                return@execute
-                            }
-                            if (pauseRequested) {
-                                publishState(
-                                    DownloadUiState(
-                                        id = taskId,
-                                        fileName = fileName,
-                                        mimeType = serverMime,
-                                        bytesDownloaded = downloaded,
-                                        totalBytes = totalBytes,
-                                        phase = DownloadPhase.PAUSED,
-                                        canPause = true
+                if (canParallel) {
+                    publishState(
+                        DownloadUiState(
+                            id = taskId,
+                            fileName = fileName,
+                            mimeType = serverMime,
+                            bytesDownloaded = 0L,
+                            totalBytes = totalBytes,
+                            phase = DownloadPhase.DOWNLOADING,
+                            canPause = true
+                        )
+                    )
+                    downloadedBytes = downloadInParallel(
+                        context = context,
+                        taskId = taskId,
+                        finalUrl = currentUrl,
+                        initialHost = initialHost,
+                        userAgent = userAgent,
+                        firstConn = conn,
+                        totalBytes = totalBytes,
+                        fileName = fileName,
+                        serverMime = serverMime,
+                        chunkFiles = chunkFiles
+                    )
+                    if (pauseRequested) {
+                        val prefixFile = chunkFiles.firstOrNull()
+                        if (prefixFile != null && prefixFile.exists()) {
+                            partFile.delete()
+                            prefixFile.renameTo(partFile)
+                        }
+                        chunkFiles.forEach { it.delete() }
+                        val pausedBytes = if (partFile.exists()) partFile.length() else 0L
+                        publishState(
+                            DownloadUiState(
+                                id = taskId,
+                                fileName = fileName,
+                                mimeType = serverMime,
+                                bytesDownloaded = pausedBytes,
+                                totalBytes = totalBytes,
+                                phase = DownloadPhase.PAUSED,
+                                canPause = true
+                            )
+                        )
+                        return@execute
+                    }
+                    savedUri = saveFilesToMediaStoreDownloads(context, chunkFiles, fileName, serverMime)
+                    chunkFiles.forEach { it.delete() }
+                    partFile.delete()
+                    activePartFile = null
+                } else {
+                    var downloaded = startOffset
+                    var lastUiPushMs = 0L
+
+                    BufferedInputStream(conn.inputStream, IO_BUFFER_SIZE).use { input ->
+                        BufferedOutputStream(FileOutputStream(partFile, isRangeResume), IO_BUFFER_SIZE).use { output ->
+                            val buffer = ByteArray(IO_BUFFER_SIZE)
+                            while (true) {
+                                if (cancelRequested) {
+                                    partFile.delete()
+                                    return@execute
+                                }
+                                if (pauseRequested) {
+                                    output.flush()
+                                    publishState(
+                                        DownloadUiState(
+                                            id = taskId,
+                                            fileName = fileName,
+                                            mimeType = serverMime,
+                                            bytesDownloaded = downloaded,
+                                            totalBytes = totalBytes,
+                                            phase = DownloadPhase.PAUSED,
+                                            canPause = true
+                                        )
                                     )
-                                )
-                                return@execute
-                            }
-                            val read = input.read(buffer)
-                            if (read == -1) break
-                            output.write(buffer, 0, read)
-                            downloaded += read
+                                    return@execute
+                                }
+                                val read = input.read(buffer)
+                                if (read == -1) break
+                                output.write(buffer, 0, read)
+                                downloaded += read
 
-                            val now = System.currentTimeMillis()
-                            if (now - lastUiPushMs >= 150L) {
-                                lastUiPushMs = now
-                                publishState(
-                                    DownloadUiState(
-                                        id = taskId,
-                                        fileName = fileName,
-                                        mimeType = serverMime,
-                                        bytesDownloaded = downloaded,
-                                        totalBytes = totalBytes,
-                                        phase = DownloadPhase.DOWNLOADING,
-                                        canPause = true
+                                val now = System.currentTimeMillis()
+                                if (now - lastUiPushMs >= 150L) {
+                                    lastUiPushMs = now
+                                    publishState(
+                                        DownloadUiState(
+                                            id = taskId,
+                                            fileName = fileName,
+                                            mimeType = serverMime,
+                                            bytesDownloaded = downloaded,
+                                            totalBytes = totalBytes,
+                                            phase = DownloadPhase.DOWNLOADING,
+                                            canPause = true
+                                        )
                                     )
-                                )
+                                }
                             }
+                            output.flush()
                         }
                     }
-                }
 
-                val savedUri = saveFileToMediaStoreDownloads(context, partFile, fileName, serverMime)
-                partFile.delete()
-                activePartFile = null
+                    downloadedBytes = downloaded
+                    savedUri = saveFileToMediaStoreDownloads(context, partFile, fileName, serverMime)
+                    partFile.delete()
+                    activePartFile = null
+                }
 
                 publishState(
                     DownloadUiState(
                         id = taskId,
                         fileName = fileName,
                         mimeType = serverMime,
-                        bytesDownloaded = downloaded,
-                        totalBytes = downloaded,
+                        bytesDownloaded = downloadedBytes,
+                        totalBytes = downloadedBytes,
                         phase = DownloadPhase.COMPLETED,
                         canPause = false,
                         savedUri = savedUri
                     )
                 )
             } catch (_: Exception) {
+                chunkFiles.forEach { it.delete() }
                 if (cancelRequested || pauseRequested) return@execute
                 publishState(
                     DownloadUiState(
@@ -373,6 +580,151 @@ object DownloadHandler {
         }
     }
 
+    private fun downloadInParallel(
+        context: Context,
+        taskId: Long,
+        finalUrl: String,
+        initialHost: String?,
+        userAgent: String?,
+        firstConn: HttpURLConnection,
+        totalBytes: Long,
+        fileName: String,
+        serverMime: String,
+        chunkFiles: MutableList<File>
+    ): Long {
+        val partCount = PARALLEL_CHUNKS
+        val chunkSize = totalBytes / partCount
+        val totalDownloaded = AtomicLong(0L)
+        val lastUiPushMs = AtomicLong(0L)
+
+        for (i in 0 until partCount) {
+            chunkFiles.add(File(context.cacheDir, "dl_${taskId}_$i.part"))
+        }
+
+        fun maybePushProgress() {
+            val now = System.currentTimeMillis()
+            val prev = lastUiPushMs.get()
+            if (now - prev >= 150L && lastUiPushMs.compareAndSet(prev, now)) {
+                publishState(
+                    DownloadUiState(
+                        id = taskId,
+                        fileName = fileName,
+                        mimeType = serverMime,
+                        bytesDownloaded = totalDownloaded.get().coerceAtMost(totalBytes),
+                        totalBytes = totalBytes,
+                    phase = DownloadPhase.DOWNLOADING,
+                    canPause = true
+                )
+            )
+        }
+    }
+
+    val futures = (1 until partCount).map { index ->
+        val start = index * chunkSize
+        val end = if (index == partCount - 1) totalBytes - 1 else (index + 1) * chunkSize - 1
+        val targetFile = chunkFiles[index]
+        parallelPool.submit(Callable {
+            var chunkConn: HttpURLConnection? = null
+            try {
+                val finalHost = Uri.parse(finalUrl).host?.lowercase()
+                chunkConn = (URL(finalUrl).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = 15_000
+                    readTimeout = 20_000
+                    setRequestProperty("Accept-Encoding", "identity")
+                    setRequestProperty("Range", "bytes=$start-$end")
+                    if (finalHost != null && finalHost == initialHost) {
+                        val cookies = CookieManager.getInstance().getCookie(finalUrl)
+                        if (!cookies.isNullOrBlank()) setRequestProperty("Cookie", cookies)
+                    }
+                    if (!userAgent.isNullOrBlank()) setRequestProperty("User-Agent", userAgent)
+                }
+                val code = chunkConn.responseCode
+                if (code != HttpURLConnection.HTTP_PARTIAL && code != HttpURLConnection.HTTP_OK) {
+                    throw IllegalStateException("Chunk HTTP $code")
+                }
+                BufferedInputStream(chunkConn.inputStream, IO_BUFFER_SIZE).use { input ->
+                    BufferedOutputStream(FileOutputStream(targetFile), IO_BUFFER_SIZE).use { output ->
+                        val buffer = ByteArray(IO_BUFFER_SIZE)
+                        var remaining = (end - start) + 1L
+                        while (remaining > 0L) {
+                            if (cancelRequested) throw IllegalStateException("Cancelled")
+                            if (pauseRequested) break
+                            val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                            val read = input.read(buffer, 0, toRead)
+                            if (read == -1) break
+                            output.write(buffer, 0, read)
+                            remaining -= read
+                            totalDownloaded.addAndGet(read.toLong())
+                            maybePushProgress()
+                        }
+                        output.flush()
+                    }
+                }
+            } finally {
+                chunkConn?.disconnect()
+            }
+        })
+    }
+
+    // Read chunk 0 from the already-open connection
+    val firstEnd = chunkSize - 1
+    BufferedInputStream(firstConn.inputStream, IO_BUFFER_SIZE).use { input ->
+        BufferedOutputStream(FileOutputStream(chunkFiles[0]), IO_BUFFER_SIZE).use { output ->
+            val buffer = ByteArray(IO_BUFFER_SIZE)
+            var remaining = firstEnd + 1L
+            while (remaining > 0L) {
+                if (cancelRequested) throw IllegalStateException("Cancelled")
+                if (pauseRequested) break
+                val toRead = minOf(buffer.size.toLong(), remaining).toInt()
+                val read = input.read(buffer, 0, toRead)
+                if (read == -1) break
+                output.write(buffer, 0, read)
+                remaining -= read
+                totalDownloaded.addAndGet(read.toLong())
+                maybePushProgress()
+            }
+            output.flush()
+        }
+    }
+        firstConn.disconnect()
+
+        futures.forEach { it.get() }
+        return totalDownloaded.get()
+    }
+
+    private fun saveFilesToMediaStoreDownloads(
+        context: Context,
+        sourceFiles: List<File>,
+        fileName: String,
+        mimeType: String
+    ): Uri? {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return null
+        val resolver = context.contentResolver
+        val values = ContentValues().apply {
+            put(MediaStore.Downloads.DISPLAY_NAME, fileName)
+            put(MediaStore.Downloads.MIME_TYPE, mimeType)
+            put(MediaStore.Downloads.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS)
+            put(MediaStore.Downloads.IS_PENDING, 1)
+        }
+        val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
+            ?: throw IllegalStateException("MediaStore insert failed")
+        resolver.openOutputStream(uri)?.use { out ->
+            BufferedOutputStream(out, IO_BUFFER_SIZE).use { bufferedOut ->
+                sourceFiles.forEach { sourceFile ->
+                    BufferedInputStream(FileInputStream(sourceFile), IO_BUFFER_SIZE).use { input ->
+                        input.copyTo(bufferedOut, IO_BUFFER_SIZE)
+                    }
+                }
+                bufferedOut.flush()
+            }
+        }
+        val done = ContentValues().apply {
+            put(MediaStore.Downloads.IS_PENDING, 0)
+        }
+        resolver.update(uri, done, null, null)
+        return uri
+    }
+
     private fun saveFileToMediaStoreDownloads(
         context: Context,
         sourceFile: File,
@@ -390,8 +742,11 @@ object DownloadHandler {
         val uri = resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values)
             ?: throw IllegalStateException("MediaStore insert failed")
         resolver.openOutputStream(uri)?.use { out ->
-            FileInputStream(sourceFile).use { input ->
-                input.copyTo(out)
+            BufferedOutputStream(out, IO_BUFFER_SIZE).use { bufferedOut ->
+                BufferedInputStream(FileInputStream(sourceFile), IO_BUFFER_SIZE).use { input ->
+                    input.copyTo(bufferedOut, IO_BUFFER_SIZE)
+                }
+                bufferedOut.flush()
             }
         }
         val done = ContentValues().apply {
@@ -604,6 +959,108 @@ object DownloadHandler {
 
     private fun publishState(state: DownloadUiState) {
         currentState = state
-        mainHandler.post { listener?.invoke(state) }
+        val appCtx = appContextRef
+        if (appCtx != null && (state.phase == DownloadPhase.COMPLETED ||
+                state.phase == DownloadPhase.FAILED ||
+                state.phase == DownloadPhase.CANCELLED)
+        ) {
+            val item = DownloadHistoryItem(
+                id = state.id,
+                fileName = state.fileName,
+                mimeType = state.mimeType,
+                url = activeUrl,
+                savedUri = state.savedUri?.toString(),
+                bytesDownloaded = state.bytesDownloaded,
+                totalBytes = state.totalBytes,
+                phase = state.phase,
+                timestampMs = System.currentTimeMillis(),
+                canPause = false
+            )
+            upsertHistory(appCtx, item)
+        }
+        mainHandler.post {
+            listener?.invoke(state)
+            appCtx?.let { historyListener?.invoke(getCombinedDownloadItems(it)) }
+        }
     }
+
+    private fun notifyHistoryChanged(appCtx: Context) {
+        val items = getCombinedDownloadItems(appCtx)
+        mainHandler.post { historyListener?.invoke(items) }
+    }
+
+    private fun upsertHistory(appCtx: Context, item: DownloadHistoryItem) {
+        synchronized(this) {
+            val existing = loadHistory(appCtx).filterNot { it.id == item.id }
+            val updated = (listOf(item) + existing).take(MAX_HISTORY_ITEMS)
+            saveHistory(appCtx, updated)
+        }
+    }
+
+    private fun loadHistory(appCtx: Context): List<DownloadHistoryItem> {
+        val raw = appCtx.getSharedPreferences(PREFS_DOWNLOADS, Context.MODE_PRIVATE)
+            .getString(KEY_HISTORY_JSON, null)
+            ?.trim()
+            .orEmpty()
+        if (raw.isEmpty()) return emptyList()
+        return try {
+            val arr = JSONArray(raw)
+            val list = ArrayList<DownloadHistoryItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val phaseName = obj.optString("phase", DownloadPhase.COMPLETED.name)
+                val phase = runCatching { DownloadPhase.valueOf(phaseName) }
+                    .getOrDefault(DownloadPhase.COMPLETED)
+                val fileName = obj.optString("fileName", "").trim()
+                if (fileName.isEmpty()) continue
+                list.add(
+                    DownloadHistoryItem(
+                        id = obj.optLong("id", 0L),
+                        fileName = fileName,
+                        mimeType = obj.optString("mimeType", "application/octet-stream"),
+                        url = obj.optString("url", ""),
+                        savedUri = obj.optString("savedUri", "").ifEmpty { null },
+                        bytesDownloaded = obj.optLong("bytesDownloaded", 0L),
+                        totalBytes = obj.optLong("totalBytes", -1L),
+                        phase = phase,
+                        timestampMs = obj.optLong("timestampMs", 0L),
+                        canPause = false
+                    )
+                )
+            }
+            list
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun saveHistory(appCtx: Context, items: List<DownloadHistoryItem>) {
+        val arr = JSONArray()
+        items.take(MAX_HISTORY_ITEMS).forEach { item ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", item.id)
+                    put("fileName", item.fileName)
+                    put("mimeType", item.mimeType)
+                    put("url", item.url)
+                    put("savedUri", item.savedUri.orEmpty())
+                    put("bytesDownloaded", item.bytesDownloaded)
+                    put("totalBytes", item.totalBytes)
+                    put("phase", item.phase.name)
+                    put("timestampMs", item.timestampMs)
+                }
+            )
+        }
+        appCtx.getSharedPreferences(PREFS_DOWNLOADS, Context.MODE_PRIVATE)
+            .edit()
+            .putString(KEY_HISTORY_JSON, arr.toString())
+            .apply()
+    }
+
+    private const val PREFS_DOWNLOADS = "gitnodes_downloads"
+    private const val KEY_HISTORY_JSON = "history_json"
+    private const val MAX_HISTORY_ITEMS = 50
+    private const val IO_BUFFER_SIZE = 256 * 1024
+    private const val PARALLEL_MIN_BYTES = 2L * 1024L * 1024L
+    private const val PARALLEL_CHUNKS = 4
 }

@@ -8,15 +8,67 @@ header,
 nav,
 footer,
 main,
-.application-main {
+.application-main,
+.AppHeader,
+.AppHeader-globalBar,
+.AppHeader-localBar,
+.PageLayout,
+.PageLayout-region,
+.feed-background,
+.dashboard-sidebar,
+.color-bg-default,
+.color-bg-inset {
     background-color: #000000 !important;
 }
 
-[data-color-mode="dark"] {
+.Box,
+.Box-header,
+.Box-body,
+.Box-row,
+.color-bg-subtle,
+.feed-item-content,
+.js-feed-item-component > div {
+    background-color: #050505 !important;
+}
+
+[data-color-mode="dark"],
+[data-color-mode="auto"][data-dark-theme*="dark"] {
     --bgColor-default: #000000 !important;
     --bgColor-muted: #050505 !important;
     --bgColor-inset: #000000 !important;
+    --bgColor-transparent: transparent !important;
+    --overlay-bgColor: #080808 !important;
+    --header-bgColor: #000000 !important;
+    --page-header-bgColor: #000000 !important;
+    --control-bgColor-rest: #0A0A0A !important;
+    --control-bgColor-hover: #141414 !important;
     --color-canvas-default: #000000 !important;
     --color-canvas-subtle: #050505 !important;
     --color-canvas-inset: #000000 !important;
+    --color-canvas-overlay: #080808 !important;
+    --color-header-bg: #000000 !important;
+    --color-page-header-bg: #000000 !important;
+    --color-mktg-bg: #000000 !important;
+    --color-scale-gray-9: #000000 !important;
+    --color-scale-gray-8: #050505 !important;
+}
+
+@media (prefers-color-scheme: dark) {
+    [data-color-mode="auto"] {
+        --bgColor-default: #000000 !important;
+        --bgColor-muted: #050505 !important;
+        --bgColor-inset: #000000 !important;
+        --overlay-bgColor: #080808 !important;
+        --header-bgColor: #000000 !important;
+        --page-header-bgColor: #000000 !important;
+        --control-bgColor-rest: #0A0A0A !important;
+        --control-bgColor-hover: #141414 !important;
+        --color-canvas-default: #000000 !important;
+        --color-canvas-subtle: #050505 !important;
+        --color-canvas-inset: #000000 !important;
+        --color-canvas-overlay: #080808 !important;
+        --color-header-bg: #000000 !important;
+        --color-page-header-bg: #000000 !important;
+        --color-mktg-bg: #000000 !important;
+    }
 }

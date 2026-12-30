@@ -24,6 +24,8 @@ import android.view.View
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.view.WindowManager
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
 import android.webkit.CookieManager
 import android.webkit.ValueCallback
 import android.webkit.WebChromeClient
@@ -61,6 +63,8 @@ import moe.rgsekai.gitnodes.R
 import moe.rgsekai.gitnodes.config.ConfigStore
 import moe.rgsekai.gitnodes.databinding.ActivityMainBinding
 import moe.rgsekai.gitnodes.downloads.DownloadHandler
+import moe.rgsekai.gitnodes.downloads.DownloadHistoryAdapter
+import moe.rgsekai.gitnodes.downloads.DownloadHistoryItem
 import moe.rgsekai.gitnodes.downloads.DownloadPhase
 import moe.rgsekai.gitnodes.downloads.DownloadUiState
 import moe.rgsekai.gitnodes.notifications.FavoritesAdapter
@@ -71,10 +75,15 @@ import moe.rgsekai.gitnodes.notifications.NotificationItem
 import moe.rgsekai.gitnodes.notifications.NotificationRepository
 import moe.rgsekai.gitnodes.notifications.NotificationStatus
 import moe.rgsekai.gitnodes.notifications.WorkflowMonitorService
+import moe.rgsekai.gitnodes.search.SearchScope
+import moe.rgsekai.gitnodes.search.UniversalSearchAdapter
+import moe.rgsekai.gitnodes.search.UniversalSearchItem
+import moe.rgsekai.gitnodes.search.UniversalSearchRepository
 import moe.rgsekai.gitnodes.security.BiometricGate
 import moe.rgsekai.gitnodes.updates.UpdateChecker
 import moe.rgsekai.gitnodes.webview.GitNodesChromeClient
 import moe.rgsekai.gitnodes.webview.GitNodesWebClient
+import moe.rgsekai.gitnodes.webview.ScriptInjector
 import moe.rgsekai.gitnodes.webview.UrlRouter
 import moe.rgsekai.gitnodes.webview.WebViewConfigurator
 import kotlin.math.abs
@@ -87,7 +96,10 @@ class MainActivity : AppCompatActivity() {
     private lateinit var binding: ActivityMainBinding
     private lateinit var configStore: ConfigStore
     private lateinit var notificationRepository: NotificationRepository
+    private lateinit var universalSearchRepository: UniversalSearchRepository
     private lateinit var favoritesAdapter: FavoritesAdapter
+    private lateinit var universalSearchAdapter: UniversalSearchAdapter
+    private lateinit var downloadHistoryAdapter: DownloadHistoryAdapter
     private lateinit var notificationAdapter: NotificationAdapter
     private lateinit var tabSwitcherAdapter: TabSwitcherAdapter
     private lateinit var tabThumbAdapter: TabThumbAdapter
@@ -106,10 +118,15 @@ class MainActivity : AppCompatActivity() {
     private var currentTab: TabPage = TabPage.HOME_WEB
     private var currentNotifFilter: NotifFilter = NotifFilter.ALL
     private var cachedNotifications: List<NotificationItem> = emptyList()
+    private var isQuickSearchOpen = false
+    private var currentSearchScope: SearchScope = SearchScope.ALL
+    private val searchDebounceHandler = Handler(Looper.getMainLooper())
+    private var pendingSearchRunnable: Runnable? = null
 
     private var isUnlocked = false
     private var awaitingExternalResult = false
     private var isWebDrawerOpen = false
+    private var userForcedBarVisible = false
     private var pendingRestoreScrollY: Int = -1
     private var lastFailedUrl: String? = null
     private var lastBottomInsetPx: Int = 0
@@ -158,6 +175,11 @@ class MainActivity : AppCompatActivity() {
             }
             refreshFavoritesList()
             applyTabBarStyle()
+            browserTabs.forEach { tab ->
+                tab.webView?.let { tabWv ->
+                    ScriptInjector.syncOledDarkCss(this, tabWv, configStore.isOledDarkEnabled)
+                }
+            }
             webView?.let { wv ->
                 WebViewConfigurator.configure(this, wv, config, configStore.isDesktopMode) { isOpen ->
                     handleWebDrawerState(isOpen)
@@ -183,6 +205,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         notificationRepository = NotificationRepository(this, configStore)
+        universalSearchRepository = UniversalSearchRepository(configStore)
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
 
@@ -293,7 +316,13 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         DownloadHandler.setListener(null)
+        DownloadHandler.setHistoryListener(this, null)
         stopLivePolling()
+        pendingSearchRunnable?.let { searchDebounceHandler.removeCallbacks(it) }
+        pendingSearchRunnable = null
+        if (::universalSearchRepository.isInitialized) {
+            universalSearchRepository.cancelPending()
+        }
         browserTabs.forEach { tab ->
             tab.webView?.let { wv ->
                 (wv.parent as? ViewGroup)?.removeView(wv)
@@ -345,8 +374,22 @@ class MainActivity : AppCompatActivity() {
         binding.rootContainer.setBackgroundColor(bgColor)
         binding.quickHubView.root.setBackgroundColor(bgColor)
         binding.notificationCenterView.root.setBackgroundColor(bgColor)
+        binding.offlineView.root.setBackgroundColor(bgColor)
+        binding.webviewMissingView.root.setBackgroundColor(bgColor)
 
-        binding.orbitBottomBar.setStyle(configStore.navbarStyle, lastBottomInsetPx)
+        binding.orbitBottomBar.setStyle(
+            configStore.navbarStyle,
+            lastBottomInsetPx,
+            configStore.isOledDarkEnabled
+        )
+        val revealLp = binding.tabBarRevealPill.layoutParams as? ConstraintLayout.LayoutParams
+        if (revealLp != null) {
+            revealLp.bottomMargin = (16 * density).toInt() + lastBottomInsetPx
+            binding.tabBarRevealPill.layoutParams = revealLp
+        }
+        if (isDark && configStore.isOledDarkEnabled) {
+            binding.tabBarRevealPill.setCardBackgroundColor(android.graphics.Color.rgb(16, 16, 16))
+        }
         if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
             binding.orbitBottomBar.setBarHidden(false, animate = false)
         }
@@ -393,7 +436,15 @@ class MainActivity : AppCompatActivity() {
                     exitFullscreen()
                     return
                 }
-                if (currentTab == TabPage.QUICK || currentTab == TabPage.CENTER) {
+                if (currentTab == TabPage.QUICK) {
+                    if (isQuickSearchOpen) {
+                        closeQuickUniversalSearch()
+                        return
+                    }
+                    switchTab(TabPage.HOME_WEB, updateNavSelection = true)
+                    return
+                }
+                if (currentTab == TabPage.CENTER) {
                     switchTab(TabPage.HOME_WEB, updateNavSelection = true)
                     return
                 }
@@ -637,8 +688,17 @@ class MainActivity : AppCompatActivity() {
 
         quick.quickSearchButton.setOnClickListener { view ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
-            showSearchDialog()
+            if (isQuickSearchOpen) {
+                closeQuickUniversalSearch()
+            } else {
+                openQuickUniversalSearch()
+            }
         }
+        quick.quickSearchBarCard.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            openQuickUniversalSearch()
+        }
+        setupQuickUniversalSearch()
 
         val openQuickPath: (View, String) -> Unit = { view, path ->
             view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
@@ -711,7 +771,40 @@ class MainActivity : AppCompatActivity() {
             showAddFavoriteDialog()
         }
 
+        downloadHistoryAdapter = DownloadHistoryAdapter(
+            onPauseResumeClick = { DownloadHandler.togglePauseResume(this) },
+            onCancelActiveClick = { DownloadHandler.cancelActiveDownload(this) },
+            onOpenClick = { item -> DownloadHandler.openHistoryItem(this, item) },
+            onDeleteClick = { item -> DownloadHandler.deleteHistoryItem(this, item) },
+            onRetryClick = { item -> DownloadHandler.retryHistoryItem(this, item) }
+        )
+        quick.downloadsHistoryRecycler.layoutManager = LinearLayoutManager(this)
+        quick.downloadsHistoryRecycler.itemAnimator = null
+        quick.downloadsHistoryRecycler.adapter = downloadHistoryAdapter
+        quick.clearDownloadsButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            DownloadHandler.clearHistory(this)
+        }
+        DownloadHandler.setHistoryListener(this) { items ->
+            renderDownloadHistory(items)
+        }
+
         refreshFavoritesList()
+    }
+
+    private fun renderDownloadHistory(items: List<DownloadHistoryItem>) {
+        val quick = binding.quickHubView
+        val rows = items.map { item ->
+            val available = item.phase == DownloadPhase.COMPLETED &&
+                DownloadHandler.isUriAvailableOnDevice(this, item.savedUri)
+            DownloadHistoryAdapter.UiRow(item = item, isAvailableOnDevice = available)
+        }
+        downloadHistoryAdapter.submitList(rows)
+        quick.downloadsEmptyText.visibility = if (rows.isEmpty()) View.VISIBLE else View.GONE
+        val hasClearableHistory = items.any {
+            it.phase != DownloadPhase.DOWNLOADING && it.phase != DownloadPhase.PAUSED
+        }
+        quick.clearDownloadsButton.visibility = if (hasClearableHistory) View.VISIBLE else View.GONE
     }
 
     private fun refreshFavoritesList() {
@@ -828,15 +921,23 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun showWebContextMenu(uri: Uri) {
-        val options = arrayOf(
+        val repoSlug = extractRepoSlugFromUri(uri)
+        val isFav = repoSlug != null && configStore.favoriteRepos.contains(repoSlug)
+        val options = mutableListOf(
             getString(R.string.context_open_new_tab),
             getString(R.string.context_copy_url),
             getString(R.string.share_chooser_title),
             getString(R.string.menu_open_browser)
         )
+        if (repoSlug != null) {
+            options.add(
+                if (isFav) getString(R.string.repo_favorite_remove, repoSlug)
+                else getString(R.string.repo_favorite_add, repoSlug)
+            )
+        }
         MaterialAlertDialogBuilder(this)
             .setTitle(uri.toString())
-            .setItems(options) { _, which ->
+            .setItems(options.toTypedArray()) { _, which ->
                 when (which) {
                     0 -> openUrlInNewTab(uri, selectHomeTab = true)
                     1 -> {
@@ -852,6 +953,7 @@ class MainActivity : AppCompatActivity() {
                         startActivity(Intent.createChooser(shareIntent, getString(R.string.share_chooser_title)))
                     }
                     3 -> UrlRouter.openExternal(this, uri, useCustomTab = true)
+                    4 -> repoSlug?.let { toggleFavoriteRepo(it) }
                 }
             }
             .show()
@@ -926,6 +1028,14 @@ class MainActivity : AppCompatActivity() {
 
     // 5-Tab Bottom Navigation
     private fun setupBottomNavigation() {
+        binding.orbitBottomBar.setOnBarHiddenChangedListener { hidden ->
+            updateTabBarRevealPill(hidden)
+        }
+        binding.tabBarRevealPill.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            userForcedBarVisible = true
+            binding.orbitBottomBar.setBarHidden(false, animate = true)
+        }
         binding.orbitBottomBar.setOnTabSelectedListener { itemId ->
             val config = configStore.getConfig()
             saveCurrentWebTabState()
@@ -1019,10 +1129,16 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun updateTabBarRevealPill(hidden: Boolean) {
+        val shouldShow = hidden && customView == null
+        binding.tabBarRevealPill.visibility = if (shouldShow) View.VISIBLE else View.GONE
+    }
+
     private fun handleWebDrawerState(isOpen: Boolean) {
         isWebDrawerOpen = isOpen
         binding.swipeRefresh.isEnabled = !isOpen
         if (isOpen) {
+            userForcedBarVisible = false
             binding.swipeRefresh.isRefreshing = false
         }
         if (binding.orbitBottomBar.isOverlayStyle()) {
@@ -1031,17 +1147,25 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun handleScrollDelta(dy: Int, atTop: Boolean) {
-        if (isWebDrawerOpen) return
+        val thresholdPx = (6 * resources.displayMetrics.density).toInt()
+        if (isWebDrawerOpen) {
+            if (userForcedBarVisible && dy > thresholdPx && binding.orbitBottomBar.isOverlayStyle()) {
+                userForcedBarVisible = false
+                binding.orbitBottomBar.setBarHidden(true)
+            }
+            return
+        }
         if (!configStore.isHideBarOnScroll || !binding.orbitBottomBar.isOverlayStyle()) {
             binding.orbitBottomBar.setBarHidden(false)
             return
         }
         if (atTop) {
+            userForcedBarVisible = false
             binding.orbitBottomBar.setBarHidden(false)
             return
         }
-        val thresholdPx = (6 * resources.displayMetrics.density).toInt()
         if (dy > thresholdPx) {
+            userForcedBarVisible = false
             binding.orbitBottomBar.setBarHidden(true)
         } else if (dy < -thresholdPx) {
             binding.orbitBottomBar.setBarHidden(false)
@@ -1078,6 +1202,11 @@ class MainActivity : AppCompatActivity() {
         binding.quickHubView.root.visibility = if (tab == TabPage.QUICK) View.VISIBLE else View.GONE
         binding.notificationCenterView.root.visibility = if (tab == TabPage.CENTER) View.VISIBLE else View.GONE
 
+        if (tab != TabPage.QUICK && isQuickSearchOpen) {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.hideSoftInputFromWindow(binding.quickHubView.quickUniversalSearchInput.windowToken, 0)
+        }
+
         if (!isWebTab) {
             binding.progressBar.visibility = View.GONE
             binding.offlineView.root.visibility = View.GONE
@@ -1087,6 +1216,9 @@ class MainActivity : AppCompatActivity() {
             refreshNotificationCenter(showSpinner = cachedNotifications.isEmpty())
             startLivePollingIfEnabled()
         } else {
+            if (tab == TabPage.QUICK && ::downloadHistoryAdapter.isInitialized) {
+                renderDownloadHistory(DownloadHandler.getCombinedDownloadItems(this))
+            }
             startLivePollingIfEnabled()
         }
 
@@ -1107,27 +1239,221 @@ class MainActivity : AppCompatActivity() {
         webView?.loadUrl(uri.toString())
     }
 
-    private fun showSearchDialog() {
-        val input = EditText(this).apply {
-            hint = getString(R.string.home_search_hint)
-            setSingleLine(true)
+    private fun setupQuickUniversalSearch() {
+        val quick = binding.quickHubView
+        universalSearchAdapter = UniversalSearchAdapter(
+            onItemClick = { item -> handleUniversalSearchItemClick(item) },
+            onPinRepoClick = { slug -> pinRepoToFavorites(slug) }
+        )
+        quick.quickSearchRecycler.layoutManager = LinearLayoutManager(this)
+        quick.quickSearchRecycler.itemAnimator = null
+        quick.quickSearchRecycler.adapter = universalSearchAdapter
+
+        quick.quickSearchCloseButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            closeQuickUniversalSearch()
         }
-        val pad = (20 * resources.displayMetrics.density).toInt()
-        val container = LinearLayout(this).apply {
-            setPadding(pad, pad / 2, pad, 0)
-            addView(input)
+        quick.quickSearchClearButton.setOnClickListener { view ->
+            view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+            quick.quickUniversalSearchInput.setText("")
+            quick.quickUniversalSearchInput.requestFocus()
         }
-        MaterialAlertDialogBuilder(this)
-            .setTitle(R.string.home_search_hint)
-            .setView(container)
-            .setPositiveButton(android.R.string.search_go) { _, _ ->
-                val query = input.text?.toString().orEmpty()
-                configStore.getConfig().buildSearchUri(query)?.let {
-                    openUriInWebView(it, selectHomeTab = true)
+
+        quick.quickSearchScopeGroup.setOnCheckedStateChangeListener { _, checkedIds ->
+            val checkedId = checkedIds.firstOrNull() ?: R.id.chipSearchAll
+            currentSearchScope = when (checkedId) {
+                R.id.chipSearchRepos -> SearchScope.REPOS
+                R.id.chipSearchPeople -> SearchScope.PEOPLE
+                else -> SearchScope.ALL
+            }
+            scheduleUniversalSearch(immediate = true)
+        }
+
+        quick.quickUniversalSearchInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
+            override fun afterTextChanged(s: Editable?) {
+                val query = s?.toString().orEmpty()
+                quick.quickSearchClearButton.visibility =
+                    if (query.isNotEmpty()) View.VISIBLE else View.GONE
+                scheduleUniversalSearch(immediate = false)
+            }
+        })
+
+        quick.quickUniversalSearchInput.setOnEditorActionListener { _, actionId, _ ->
+            if (actionId == EditorInfo.IME_ACTION_SEARCH || actionId == EditorInfo.IME_ACTION_GO) {
+                val query = quick.quickUniversalSearchInput.text?.toString().orEmpty().trim()
+                val direct = universalSearchRepository.resolveDirectTarget(query)
+                if (direct != null) {
+                    handleUniversalSearchItemClick(direct)
+                } else {
+                    scheduleUniversalSearch(immediate = true)
+                }
+                true
+            } else {
+                false
+            }
+        }
+    }
+
+    private fun openQuickUniversalSearch() {
+        val quick = binding.quickHubView
+        isQuickSearchOpen = true
+        quick.quickScrollView.visibility = View.GONE
+        quick.quickSearchPanel.visibility = View.VISIBLE
+        quick.quickUniversalSearchInput.requestFocus()
+        quick.quickUniversalSearchInput.post {
+            val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+            imm?.showSoftInput(quick.quickUniversalSearchInput, InputMethodManager.SHOW_IMPLICIT)
+        }
+        if (quick.quickUniversalSearchInput.text.isNullOrBlank()) {
+            quick.quickSearchProgress.visibility = View.GONE
+            quick.quickSearchStatusText.text = getString(R.string.quick_search_empty_prompt)
+            quick.quickSearchStatusText.visibility = View.VISIBLE
+            universalSearchAdapter.submitList(emptyList())
+        }
+    }
+
+    private fun closeQuickUniversalSearch() {
+        val quick = binding.quickHubView
+        isQuickSearchOpen = false
+        pendingSearchRunnable?.let { searchDebounceHandler.removeCallbacks(it) }
+        pendingSearchRunnable = null
+        universalSearchRepository.cancelPending()
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager
+        imm?.hideSoftInputFromWindow(quick.quickUniversalSearchInput.windowToken, 0)
+        quick.quickUniversalSearchInput.clearFocus()
+        quick.quickSearchPanel.visibility = View.GONE
+        quick.quickScrollView.visibility = View.VISIBLE
+    }
+
+    private fun scheduleUniversalSearch(immediate: Boolean) {
+        pendingSearchRunnable?.let { searchDebounceHandler.removeCallbacks(it) }
+        val quick = binding.quickHubView
+        val query = quick.quickUniversalSearchInput.text?.toString().orEmpty().trim()
+
+        if (query.isEmpty()) {
+            universalSearchRepository.cancelPending()
+            quick.quickSearchProgress.visibility = View.GONE
+            quick.quickSearchStatusText.text = getString(R.string.quick_search_empty_prompt)
+            quick.quickSearchStatusText.visibility = View.VISIBLE
+            universalSearchAdapter.submitList(emptyList())
+            return
+        }
+
+        // Show direct URL/slug match immediately while API search debounces
+        val direct = universalSearchRepository.resolveDirectTarget(query)
+        if (direct != null) {
+            quick.quickSearchStatusText.visibility = View.GONE
+            universalSearchAdapter.submitList(listOf(direct))
+        }
+
+        val runnable = Runnable {
+            quick.quickSearchProgress.visibility = View.VISIBLE
+            universalSearchRepository.search(query, currentSearchScope) { response ->
+                if (!isQuickSearchOpen) return@search
+                quick.quickSearchProgress.visibility = View.GONE
+                universalSearchAdapter.submitList(response.items)
+                when {
+                    response.rateLimited -> {
+                        quick.quickSearchStatusText.text = getString(R.string.quick_search_rate_limited)
+                        quick.quickSearchStatusText.visibility = View.VISIBLE
+                    }
+                    response.items.isEmpty() -> {
+                        quick.quickSearchStatusText.text = getString(R.string.quick_search_no_results)
+                        quick.quickSearchStatusText.visibility = View.VISIBLE
+                    }
+                    else -> {
+                        quick.quickSearchStatusText.visibility = View.GONE
+                    }
                 }
             }
-            .setNegativeButton(R.string.cancel, null)
-            .show()
+        }
+        pendingSearchRunnable = runnable
+        searchDebounceHandler.postDelayed(runnable, if (immediate) 0L else 350L)
+    }
+
+    private fun handleUniversalSearchItemClick(item: UniversalSearchItem) {
+        val config = configStore.getConfig()
+        when (item) {
+            is UniversalSearchItem.DirectTarget -> {
+                closeQuickUniversalSearch()
+                if (UrlRouter.shouldLoadInWebView(item.uri, config, configStore.openDocsInApp)) {
+                    openUriInWebView(item.uri, selectHomeTab = true)
+                } else {
+                    val opened = UrlRouter.openExternal(this, item.uri, configStore.useCustomTabs)
+                    if (!opened) {
+                        Toast.makeText(this, R.string.quick_search_open_url_failed, Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+            is UniversalSearchItem.PersonResult -> {
+                val uri = item.htmlUrl.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) }
+                    ?: config.buildUserProfileUri(item.login)
+                if (uri != null) {
+                    closeQuickUniversalSearch()
+                    openUriInWebView(uri, selectHomeTab = true)
+                }
+            }
+            is UniversalSearchItem.RepoResult -> {
+                val uri = config.buildRepoUri(item.fullName)
+                    ?: item.htmlUrl.takeIf { it.isNotEmpty() }?.let { Uri.parse(it) }
+                if (uri != null) {
+                    closeQuickUniversalSearch()
+                    openUriInWebView(uri, selectHomeTab = true)
+                }
+            }
+            is UniversalSearchItem.WebSearchFallback -> {
+                val searchType = when (item.scope) {
+                    SearchScope.REPOS -> "repositories"
+                    SearchScope.PEOPLE -> "users"
+                    SearchScope.ALL -> null
+                }
+                config.buildSearchUri(item.query, searchType)?.let { uri ->
+                    closeQuickUniversalSearch()
+                    openUriInWebView(uri, selectHomeTab = true)
+                }
+            }
+        }
+    }
+
+    private fun pinRepoToFavorites(slug: String) {
+        val normalized = ConfigStore.sanitizeRepoSlug(slug) ?: return
+        configStore.favoriteRepos = (configStore.favoriteRepos + normalized).distinct()
+        refreshFavoritesList()
+        Toast.makeText(this, getString(R.string.home_pinned_toast, normalized), Toast.LENGTH_SHORT).show()
+    }
+
+    private fun toggleFavoriteRepo(slug: String): Boolean {
+        val normalized = ConfigStore.sanitizeRepoSlug(slug) ?: return false
+        val current = configStore.favoriteRepos
+        return if (current.contains(normalized)) {
+            configStore.favoriteRepos = current.filterNot { it == normalized }
+            refreshFavoritesList()
+            Toast.makeText(this, getString(R.string.repo_unpinned_toast, normalized), Toast.LENGTH_SHORT).show()
+            false
+        } else {
+            configStore.favoriteRepos = (current + normalized).distinct()
+            refreshFavoritesList()
+            Toast.makeText(this, getString(R.string.home_pinned_toast, normalized), Toast.LENGTH_SHORT).show()
+            true
+        }
+    }
+
+    private fun extractRepoSlugFromUri(uri: Uri?): String? {
+        if (uri == null) return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        val host = uri.host?.lowercase()?.trimEnd('.') ?: return null
+        val config = configStore.getConfig()
+        val isConfiguredHost = host == config.baseHost.substringBefore(':').lowercase() ||
+            config.allowedHosts.any { host == it.substringBefore(':').lowercase() }
+        if (!isConfiguredHost) return null
+        val segments = uri.pathSegments.orEmpty()
+        if (segments.size < 2) return null
+        val owner = segments[0].lowercase()
+        if (owner in NON_REPO_TOP_SEGMENTS) return null
+        return ConfigStore.sanitizeRepoSlug("${segments[0]}/${segments[1]}")
     }
 
     private fun showSetUsernameDialog() {
@@ -1378,6 +1704,9 @@ class MainActivity : AppCompatActivity() {
             android.content.res.Configuration.UI_MODE_NIGHT_YES
         if (isDark && configStore.isOledDarkEnabled) {
             sheetBinding.moreSheetRoot.setBackgroundColor(android.graphics.Color.BLACK)
+            val oledCardBg = android.graphics.Color.rgb(12, 12, 12)
+            sheetBinding.moreSettingsCard.setCardBackgroundColor(oledCardBg)
+            sheetBinding.moreFavoriteRepoCard.setCardBackgroundColor(oledCardBg)
         }
 
         val targetHeight = (resources.displayMetrics.heightPixels - topSystemInsetPx - (12 * d).toInt())
@@ -1412,6 +1741,37 @@ class MainActivity : AppCompatActivity() {
             hideTabSwitcher()
             awaitingExternalResult = true
             settingsLauncher.launch(Intent(this, SettingsActivity::class.java))
+        }
+
+        val activeUrl = activeBrowserTab?.webView?.url ?: activeBrowserTab?.url
+        val currentRepoSlug = extractRepoSlugFromUri(activeUrl?.let { Uri.parse(it) })
+        if (currentRepoSlug != null) {
+            fun renderFavoriteCard(isFav: Boolean) {
+                sheetBinding.moreFavoriteRepoText.text = if (isFav) {
+                    getString(R.string.repo_favorite_remove, currentRepoSlug)
+                } else {
+                    getString(R.string.repo_favorite_add, currentRepoSlug)
+                }
+                val tintColor = if (isFav) {
+                    ContextCompat.getColor(this, R.color.gn_badge_gold)
+                } else {
+                    MaterialColors.getColor(
+                        sheetBinding.moreFavoriteRepoIcon,
+                        com.google.android.material.R.attr.colorOnSurfaceVariant
+                    )
+                }
+                sheetBinding.moreFavoriteRepoIcon.setColorFilter(tintColor)
+            }
+
+            sheetBinding.moreFavoriteRepoCard.visibility = View.VISIBLE
+            renderFavoriteCard(configStore.favoriteRepos.contains(currentRepoSlug))
+            sheetBinding.moreFavoriteRepoCard.setOnClickListener { view ->
+                view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
+                val nowFav = toggleFavoriteRepo(currentRepoSlug)
+                renderFavoriteCard(nowFav)
+            }
+        } else {
+            sheetBinding.moreFavoriteRepoCard.visibility = View.GONE
         }
         sheetBinding.tabNewButton.setOnClickListener {
             val base = configStore.getConfig().baseUri()
@@ -1672,5 +2032,12 @@ class MainActivity : AppCompatActivity() {
         private const val UNAUTH_BACKGROUND_POLL_INTERVAL_MS = 45_000L
         private const val MAX_LIVE_WEBVIEWS = 6
         private const val PROFILE_TAB_ID = "tab_profile_pinned"
+        private val NON_REPO_TOP_SEGMENTS = setOf(
+            "about", "apps", "copilot", "discussions", "enterprise", "explore",
+            "features", "gist", "gists", "issues", "login", "marketplace", "new",
+            "notifications", "orgs", "organizations", "pricing", "projects",
+            "pulls", "search", "settings", "signup", "sponsors", "starred",
+            "topics", "trending", "users"
+        )
     }
 }

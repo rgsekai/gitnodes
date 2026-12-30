@@ -157,13 +157,51 @@ data class AppConfig(
         return builder.build()
     }
 
-    fun buildSearchUri(query: String): Uri? {
+    fun buildSearchUri(query: String, searchType: String? = null): Uri? {
         if (!isConfigured()) return null
         val builder = buildPathUri(navPaths.search)?.buildUpon() ?: return null
         if (query.isNotBlank()) {
             builder.appendQueryParameter("q", query.trim())
         }
+        if (!searchType.isNullOrBlank()) {
+            builder.appendQueryParameter("type", searchType.trim())
+        }
         return builder.build()
+    }
+
+    fun buildUserProfileUri(username: String): Uri? {
+        if (!isConfigured()) return null
+        val cleaned = username.trim().trimStart('@', '/')
+        if (cleaned.isEmpty() || cleaned.contains("/")) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(baseHost)
+            .appendPath(cleaned)
+            .build()
+    }
+
+    fun buildSearchRepositoriesApiUri(query: String, perPage: Int = 10): Uri? {
+        if (apiHost.isBlank() || query.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("search")
+            .appendPath("repositories")
+            .appendQueryParameter("q", query.trim())
+            .appendQueryParameter("per_page", perPage.coerceIn(1, 30).toString())
+            .build()
+    }
+
+    fun buildSearchUsersApiUri(query: String, perPage: Int = 10): Uri? {
+        if (apiHost.isBlank() || query.isBlank()) return null
+        return Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(apiHost)
+            .appendPath("search")
+            .appendPath("users")
+            .appendQueryParameter("q", query.trim())
+            .appendQueryParameter("per_page", perPage.coerceIn(1, 30).toString())
+            .build()
     }
 
     fun buildCopilotUri(prompt: String): Uri? {
