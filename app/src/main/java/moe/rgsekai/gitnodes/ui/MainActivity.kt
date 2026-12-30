@@ -1378,10 +1378,10 @@ class MainActivity : AppCompatActivity() {
         when (item) {
             is UniversalSearchItem.DirectTarget -> {
                 closeQuickUniversalSearch()
-                if (UrlRouter.shouldLoadInWebView(item.uri, config, configStore.openDocsInApp)) {
+                if (UrlRouter.shouldLoadInWebView(item.uri, config, configStore.isOpenDocsInApp)) {
                     openUriInWebView(item.uri, selectHomeTab = true)
                 } else {
-                    val opened = UrlRouter.openExternal(this, item.uri, configStore.useCustomTabs)
+                    val opened = UrlRouter.openExternal(this, item.uri, configStore.isExternalCustomTab)
                     if (!opened) {
                         Toast.makeText(this, R.string.quick_search_open_url_failed, Toast.LENGTH_SHORT).show()
                     }
