@@ -732,20 +732,20 @@ class NotificationRepository(
                 href.contains("/issues/") -> NotificationCategory.ISSUE
                 href.contains("/actions/") -> NotificationCategory.WORKFLOW
                 href.contains("/releases/") -> NotificationCategory.RELEASE
-                else -> NotificationCategory.OTHER
+                else -> NotificationCategory.INBOX
             }
             if (category == NotificationCategory.ISSUE && !configStore.isIssuesNotifEnabled) continue
             if (category == NotificationCategory.PULL_REQUEST && !configStore.isPrNotifEnabled) continue
-            if ((category == NotificationCategory.OTHER || category == NotificationCategory.RELEASE) &&
+            if ((category == NotificationCategory.INBOX || category == NotificationCategory.RELEASE) &&
                 !configStore.isOtherNotificationsEnabled
             ) continue
 
             val isUnread = block.contains("notification-unread", ignoreCase = true)
-            val status = if (isUnread) NotificationStatus.UNREAD else NotificationStatus.READ
+            val status = if (isUnread) NotificationStatus.UNREAD else NotificationStatus.INFO
             val threadId = WEB_NOTIF_ID_REGEX.find(block)?.groupValues?.getOrNull(1)?.trim()
                 ?: href.hashCode().toString()
             val datetime = WEB_DATETIME_REGEX.find(block)?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            val timestamp = if (datetime.isNotEmpty()) parseIsoTimestamp(datetime) else System.currentTimeMillis()
+            val timestamp = datetime.ifEmpty { java.time.Instant.now().toString() }
             val targetUri = config.buildPathUri(href)
 
             items.add(
@@ -784,12 +784,12 @@ class NotificationRepository(
                 contextSlice.contains("in progress") || contextSlice.contains("in_progress") -> NotificationStatus.IN_PROGRESS
                 contextSlice.contains("queued") || contextSlice.contains("waiting") -> NotificationStatus.QUEUED
                 contextSlice.contains("failed") || contextSlice.contains("failure") -> NotificationStatus.FAILURE
-                contextSlice.contains("cancelled") -> NotificationStatus.CANCELLED
+                contextSlice.contains("cancelled") -> NotificationStatus.INFO
                 else -> NotificationStatus.SUCCESS
             }
             val datetime = WEB_DATETIME_REGEX.find(html.substring(match.range.first, endIdx))
                 ?.groupValues?.getOrNull(1)?.trim().orEmpty()
-            val timestamp = if (datetime.isNotEmpty()) parseIsoTimestamp(datetime) else System.currentTimeMillis()
+            val timestamp = datetime.ifEmpty { java.time.Instant.now().toString() }
             val targetUri = Uri.Builder()
                 .scheme("https")
                 .encodedAuthority(config.baseHost)
