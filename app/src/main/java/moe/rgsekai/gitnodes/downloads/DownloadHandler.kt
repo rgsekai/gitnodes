@@ -75,6 +75,7 @@ object DownloadHandler {
     @Volatile private var activeTaskId: Long = 0L
     @Volatile private var activeUrl: String = ""
     @Volatile private var activeUserAgent: String? = null
+    @Volatile private var activeAuthToken: String? = null
     @Volatile private var activePartFile: File? = null
     @Volatile private var pauseRequested: Boolean = false
     @Volatile private var cancelRequested: Boolean = false
@@ -211,7 +212,8 @@ object DownloadHandler {
         url: String?,
         userAgent: String?,
         contentDisposition: String?,
-        mimeType: String?
+        mimeType: String?,
+        authToken: String? = null
     ) {
         val appContext = context.applicationContext
         appContextRef = appContext
@@ -246,7 +248,8 @@ object DownloadHandler {
                 userAgent = userAgent,
                 fileName = fileName,
                 mimeType = resolvedMime,
-                resume = false
+                resume = false,
+                authToken = authToken
             )
         } else {
             startLegacyDownloadManager(
@@ -272,7 +275,8 @@ object DownloadHandler {
                 userAgent = activeUserAgent,
                 fileName = state.fileName,
                 mimeType = state.mimeType,
-                resume = true
+                resume = true,
+                authToken = activeAuthToken
             )
         }
     }
@@ -342,12 +346,14 @@ object DownloadHandler {
         userAgent: String?,
         fileName: String,
         mimeType: String,
-        resume: Boolean
+        resume: Boolean,
+        authToken: String? = null
     ) {
         val taskId = if (resume && activeTaskId != 0L) activeTaskId else System.currentTimeMillis()
         activeTaskId = taskId
         activeUrl = url
         activeUserAgent = userAgent
+        activeAuthToken = authToken
         pauseRequested = false
         cancelRequested = false
         activeDmId = -1L
@@ -390,6 +396,9 @@ object DownloadHandler {
                             val cookies = CookieManager.getInstance().getCookie(currentUrl)
                             if (!cookies.isNullOrBlank()) {
                                 setRequestProperty("Cookie", cookies)
+                            }
+                            if (!authToken.isNullOrBlank()) {
+                                setRequestProperty("Authorization", "Bearer $authToken")
                             }
                         }
                         if (!userAgent.isNullOrBlank()) {

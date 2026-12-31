@@ -818,12 +818,75 @@ class MainActivity : AppCompatActivity() {
     private fun setupNotificationCenter() {
         val nc = binding.notificationCenterView
 
-        notificationAdapter = NotificationAdapter { item ->
-            val target = item.targetUri
-            if (target != null) {
-                openUriInWebView(target, selectHomeTab = true)
+        notificationAdapter = NotificationAdapter(
+            onItemClick = { item ->
+                val target = item.targetUri
+                if (target != null) {
+                    openUriInWebView(target, selectHomeTab = true)
+                }
+            },
+            onRerunClick = { item, runId ->
+                notificationRepository.rerunWorkflowRun(item.repoSlug, runId) { ok ->
+                    if (ok) {
+                        Toast.makeText(this, R.string.center_rerun_started, Toast.LENGTH_SHORT).show()
+                        refreshNotificationCenter(showSpinner = true)
+                    } else {
+                        Toast.makeText(this, R.string.center_rerun_failed_opening, Toast.LENGTH_SHORT).show()
+                        item.targetUri?.let { openUriInWebView(it, selectHomeTab = true) }
+                    }
+                }
+            },
+            onDownloadArtifactsClick = { item, runId ->
+                Toast.makeText(this, R.string.center_artifacts_loading, Toast.LENGTH_SHORT).show()
+                notificationRepository.fetchWorkflowArtifacts(item.repoSlug, runId) { artifacts ->
+                    if (artifacts.isEmpty()) {
+                        Toast.makeText(this, R.string.center_artifacts_none, Toast.LENGTH_SHORT).show()
+                        return@fetchWorkflowArtifacts
+                    }
+                    fun startArtifactDownload(artifact: moe.rgsekai.gitnodes.notifications.WorkflowArtifactItem) {
+                        val token = if (artifact.requiresAuthHeader) configStore.apiToken else null
+                        DownloadHandler.enqueueDownload(
+                            context = this,
+                            webView = webView,
+                            url = artifact.downloadUrl,
+                            userAgent = webView?.settings?.userAgentString,
+                            contentDisposition = "attachment; filename=\"${artifact.name}\"",
+                            mimeType = "application/zip",
+                            authToken = token
+                        )
+                    }
+                    if (artifacts.size == 1) {
+                        startArtifactDownload(artifacts.first())
+                    } else {
+                        val labels = artifacts.map { art ->
+                            if (art.sizeBytes > 0L) {
+                                "${art.name} (${android.text.format.Formatter.formatShortFileSize(this, art.sizeBytes)})"
+                            } else {
+                                art.name
+                            }
+                        }.toTypedArray()
+                        MaterialAlertDialogBuilder(this)
+                            .setTitle(R.string.center_artifacts_pick)
+                            .setItems(labels) { _, idx ->
+                                artifacts.getOrNull(idx)?.let { startArtifactDownload(it) }
+                            }
+                            .setNegativeButton(R.string.cancel, null)
+                            .show()
+                    }
+                }
+            },
+            onViewDiffClick = { item ->
+                val target = item.targetUri ?: return@NotificationAdapter
+                val diffUri = if (item.category == NotificationCategory.PULL_REQUEST &&
+                    target.lastPathSegment != "files"
+                ) {
+                    target.buildUpon().appendPath("files").build()
+                } else {
+                    target
+                }
+                openUriInWebView(diffUri, selectHomeTab = true)
             }
-        }
+        )
         nc.notificationsRecycler.layoutManager = LinearLayoutManager(this)
         nc.notificationsRecycler.adapter = notificationAdapter
         androidx.recyclerview.widget.ItemTouchHelper(

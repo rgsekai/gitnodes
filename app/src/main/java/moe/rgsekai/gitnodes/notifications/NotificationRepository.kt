@@ -36,6 +36,13 @@ data class NotificationFeedResult(
     val rateLimited: Boolean = false
 )
 
+data class WorkflowArtifactItem(
+    val name: String,
+    val downloadUrl: String,
+    val sizeBytes: Long,
+    val requiresAuthHeader: Boolean
+)
+
 class NotificationRepository(
     private val context: Context,
     private val configStore: ConfigStore
@@ -112,6 +119,130 @@ class NotificationRepository(
             }
             mainHandler.post { callback(ok) }
         }
+    }
+
+    fun rerunWorkflowRun(slug: String, runId: String, callback: (Boolean) -> Unit) {
+        val token = configStore.apiToken
+        val uri = configStore.getConfig().buildWorkflowRerunApiUri(slug, runId)
+        if (slug.isBlank() || runId.isBlank() || token.isBlank() || uri == null) {
+            mainHandler.post { callback(false) }
+            return
+        }
+        executor.execute {
+            var connection: HttpURLConnection? = null
+            val ok = try {
+                connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                    requestMethod = "POST"
+                    connectTimeout = 8_000
+                    readTimeout = 8_000
+                    doOutput = true
+                    setFixedLengthStreamingMode(0)
+                    setRequestProperty("Accept", "application/vnd.github+json")
+                    setRequestProperty("User-Agent", "GitNodes/${BuildConfig.VERSION_NAME}")
+                    setRequestProperty("Authorization", "Bearer $token")
+                }
+                connection.responseCode in 200..299
+            } catch (_: Exception) {
+                false
+            } finally {
+                connection?.disconnect()
+            }
+            mainHandler.post { callback(ok) }
+        }
+    }
+
+    fun fetchWorkflowArtifacts(
+        slug: String,
+        runId: String,
+        callback: (List<WorkflowArtifactItem>) -> Unit
+    ) {
+        val config = configStore.getConfig()
+        val token = configStore.apiToken
+        if (slug.isBlank() || runId.isBlank() || !config.isConfigured()) {
+            mainHandler.post { callback(emptyList()) }
+            return
+        }
+        executor.execute {
+            val apiItems = if (token.isNotBlank()) {
+                val apiUri = config.buildWorkflowArtifactsApiUri(slug, runId)
+                val body = apiUri?.let { httpGet(it, token) }
+                if (body != null) parseArtifactsJson(body) else emptyList()
+            } else {
+                emptyList()
+            }
+
+            val resolved = if (apiItems.isNotEmpty()) {
+                apiItems
+            } else {
+                fetchArtifactsFromWebSession(config, slug, runId)
+            }
+            mainHandler.post { callback(resolved) }
+        }
+    }
+
+    private fun parseArtifactsJson(jsonBody: String): List<WorkflowArtifactItem> {
+        return try {
+            val root = JSONObject(jsonBody)
+            val arr = root.optJSONArray("artifacts") ?: return emptyList()
+            val out = ArrayList<WorkflowArtifactItem>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optBoolean("expired", false)) continue
+                val name = obj.optString("name", "").trim()
+                val url = obj.optString("archive_download_url", "").trim()
+                if (name.isEmpty() || url.isEmpty()) continue
+                val sizeBytes = obj.optLong("size_in_bytes", 0L)
+                out.add(
+                    WorkflowArtifactItem(
+                        name = "$name.zip",
+                        downloadUrl = url,
+                        sizeBytes = sizeBytes,
+                        requiresAuthHeader = true
+                    )
+                )
+            }
+            out
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun fetchArtifactsFromWebSession(
+        config: AppConfig,
+        slug: String,
+        runId: String
+    ): List<WorkflowArtifactItem> {
+        val (owner, repo) = config.parseRepoSlug(slug) ?: return emptyList()
+        val runUri = Uri.Builder()
+            .scheme("https")
+            .encodedAuthority(config.baseHost)
+            .appendPath(owner)
+            .appendPath(repo)
+            .appendPath("actions")
+            .appendPath("runs")
+            .appendPath(runId)
+            .build()
+        val html = fetchWebHtmlWithSessionCookies(runUri) ?: return emptyList()
+        val out = mutableListOf<WorkflowArtifactItem>()
+        val seenIds = mutableSetOf<String>()
+        for (match in WEB_ARTIFACT_LINK_REGEX.findAll(html)) {
+            val href = match.groupValues[1].trim()
+            val artifactId = match.groupValues[2].trim()
+            if (!seenIds.add(artifactId)) continue
+            val rawName = cleanHtmlText(match.groupValues[3])
+            val name = rawName.ifEmpty { "artifact_$artifactId" }
+            val fileName = if (name.endsWith(".zip", ignoreCase = true)) name else "$name.zip"
+            val downloadUri = config.buildPathUri(href) ?: continue
+            out.add(
+                WorkflowArtifactItem(
+                    name = fileName,
+                    downloadUrl = downloadUri.toString(),
+                    sizeBytes = 0L,
+                    requiresAuthHeader = false
+                )
+            )
+        }
+        return out
     }
 
     fun fetchAll(
@@ -983,6 +1114,10 @@ class NotificationRepository(
         private val WEB_DATETIME_REGEX = Regex("datetime=\"([^\"]+)\"")
         private val WEB_WORKFLOW_RUN_REGEX = Regex(
             "href=\"/[^/]+/[^/]+/actions/runs/(\\d+)\"[^>]*>([\\s\\S]*?)</a>",
+            RegexOption.IGNORE_CASE
+        )
+        private val WEB_ARTIFACT_LINK_REGEX = Regex(
+            "href=\"(/[^\"#?]+/actions/runs/\\d+/artifacts/(\\d+))\"[^>]*>([\\s\\S]*?)</a>",
             RegexOption.IGNORE_CASE
         )
         private val HTML_TAG_REGEX = Regex("<[^>]+>")
