@@ -11,9 +11,11 @@ import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.webkit.CookieManager
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
+import androidx.core.text.HtmlCompat
 import moe.rgsekai.gitnodes.BuildConfig
 import moe.rgsekai.gitnodes.R
 import moe.rgsekai.gitnodes.config.AppConfig
@@ -41,7 +43,13 @@ class NotificationRepository(
     private val executor = Executors.newSingleThreadExecutor()
     private val mainHandler = Handler(Looper.getMainLooper())
     private val knownWorkflowStates = ConcurrentHashMap<String, String>()
+    private val etagCache = ConcurrentHashMap<String, CachedHttpEntry>()
     private val seenPrefs = context.getSharedPreferences(PREFS_SEEN, Context.MODE_PRIVATE)
+
+    private data class CachedHttpEntry(
+        val etag: String,
+        val body: String
+    )
     @Volatile private var cachedRepoScopeKey: String = ""
     @Volatile private var cachedRepoList: List<String> = emptyList()
     @Volatile private var cachedRepoFetchedAtMs: Long = 0L
@@ -171,8 +179,17 @@ class NotificationRepository(
         if (configStore.isLiveWorkflowsEnabled) {
             val workflowRepoLimit = if (token.isBlank() && workflowsOnly) 2 else repos.size
             for (slug in repos.take(workflowRepoLimit)) {
-                val runs = fetchWorkflowRuns(config, slug, token) { rateLimited = true }
-                for (item in runs) {
+                var repoRateLimited = false
+                val runs = fetchWorkflowRuns(config, slug, token) {
+                    rateLimited = true
+                    repoRateLimited = true
+                }
+                val resolvedRuns = if (runs.isEmpty() && repoRateLimited && token.isBlank()) {
+                    fetchWorkflowRunsFromWebSession(config, slug)
+                } else {
+                    runs
+                }
+                for (item in resolvedRuns) {
                     if (item.status == NotificationStatus.IN_PROGRESS || item.status == NotificationStatus.QUEUED) {
                         hasActive = true
                     }
@@ -183,10 +200,13 @@ class NotificationRepository(
 
         if (!workflowsOnly) {
             val detailRepoLimit = if (token.isBlank()) 2 else 6
-            if (token.isNotBlank() &&
-                (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled)
-            ) {
-                collected.addAll(fetchInboxNotifications(config, token))
+            if (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled) {
+                if (token.isNotBlank()) {
+                    val inbox = fetchInboxNotifications(config, token)
+                    collected.addAll(inbox)
+                } else {
+                    collected.addAll(fetchNotificationsFromWebSession(config))
+                }
             }
 
             if (configStore.isIssuesNotifEnabled || configStore.isPrNotifEnabled || configStore.isOtherNotificationsEnabled) {
@@ -622,6 +642,8 @@ class NotificationRepository(
     }
 
     private fun httpGet(uri: Uri, token: String, onRateLimited: () -> Unit = {}): String? {
+        val cacheKey = "${token.hashCode()}|$uri"
+        val cached = etagCache[cacheKey]
         var connection: HttpURLConnection? = null
         return try {
             connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
@@ -633,20 +655,173 @@ class NotificationRepository(
                 if (token.isNotBlank()) {
                     setRequestProperty("Authorization", "Bearer $token")
                 }
+                if (cached != null) {
+                    setRequestProperty("If-None-Match", cached.etag)
+                }
             }
-            if (connection.responseCode == 403 || connection.responseCode == 429) {
+            val code = connection.responseCode
+            if (code == HttpURLConnection.HTTP_NOT_MODIFIED) {
+                return cached?.body
+            }
+            if (code == 403 || code == 429) {
                 onRateLimited()
+                return cached?.body
+            }
+            if (code !in 200..299) {
                 return null
             }
-            if (connection.responseCode !in 200..299) {
-                return null
+            val body = connection.inputStream.bufferedReader().use { it.readText() }
+            val etag = connection.getHeaderField("ETag")?.trim()
+            if (!etag.isNullOrEmpty()) {
+                etagCache[cacheKey] = CachedHttpEntry(etag = etag, body = body)
             }
+            body
+        } catch (_: Exception) {
+            cached?.body
+        } finally {
+            connection?.disconnect()
+        }
+    }
+
+    private fun fetchWebHtmlWithSessionCookies(uri: Uri): String? {
+        val cookieHeader = try {
+            CookieManager.getInstance().getCookie(uri.toString())
+        } catch (_: Exception) {
+            null
+        }
+        if (cookieHeader.isNullOrBlank()) return null
+
+        var connection: HttpURLConnection? = null
+        return try {
+            connection = (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                requestMethod = "GET"
+                connectTimeout = 8_000
+                readTimeout = 8_000
+                instanceFollowRedirects = true
+                setRequestProperty("Cookie", cookieHeader)
+                setRequestProperty("Accept", "text/html,application/xhtml+xml")
+                setRequestProperty("User-Agent", "GitNodes/${BuildConfig.VERSION_NAME}")
+            }
+            if (connection.responseCode !in 200..299) return null
             connection.inputStream.bufferedReader().use { it.readText() }
         } catch (_: Exception) {
             null
         } finally {
             connection?.disconnect()
         }
+    }
+
+    private fun fetchNotificationsFromWebSession(config: AppConfig): List<NotificationItem> {
+        val uri = config.buildPathUri("notifications") ?: return emptyList()
+        val html = fetchWebHtmlWithSessionCookies(uri) ?: return emptyList()
+        val items = mutableListOf<NotificationItem>()
+        val liMatches = WEB_NOTIF_ITEM_REGEX.findAll(html).take(25)
+        for (match in liMatches) {
+            val block = match.value
+            val linkMatch = WEB_NOTIF_LINK_REGEX.find(block) ?: continue
+            val href = linkMatch.groupValues[1].trim()
+            val rawTitle = linkMatch.groupValues[2]
+            val title = cleanHtmlText(rawTitle)
+            if (title.isEmpty()) continue
+
+            val pathSegments = href.trimStart('/').split("/").filter { it.isNotEmpty() }
+            if (pathSegments.size < 2) continue
+            val repoSlug = "${pathSegments[0]}/${pathSegments[1]}"
+            val category = when {
+                href.contains("/pull/") -> NotificationCategory.PULL_REQUEST
+                href.contains("/issues/") -> NotificationCategory.ISSUE
+                href.contains("/actions/") -> NotificationCategory.WORKFLOW
+                href.contains("/releases/") -> NotificationCategory.RELEASE
+                else -> NotificationCategory.OTHER
+            }
+            if (category == NotificationCategory.ISSUE && !configStore.isIssuesNotifEnabled) continue
+            if (category == NotificationCategory.PULL_REQUEST && !configStore.isPrNotifEnabled) continue
+            if ((category == NotificationCategory.OTHER || category == NotificationCategory.RELEASE) &&
+                !configStore.isOtherNotificationsEnabled
+            ) continue
+
+            val isUnread = block.contains("notification-unread", ignoreCase = true)
+            val status = if (isUnread) NotificationStatus.UNREAD else NotificationStatus.READ
+            val threadId = WEB_NOTIF_ID_REGEX.find(block)?.groupValues?.getOrNull(1)?.trim()
+                ?: href.hashCode().toString()
+            val datetime = WEB_DATETIME_REGEX.find(block)?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            val timestamp = if (datetime.isNotEmpty()) parseIsoTimestamp(datetime) else System.currentTimeMillis()
+            val targetUri = config.buildPathUri(href)
+
+            items.add(
+                NotificationItem(
+                    id = "web_inbox_$threadId",
+                    category = category,
+                    status = status,
+                    title = title,
+                    subtitle = "$repoSlug • Web session",
+                    repoSlug = repoSlug,
+                    timestamp = timestamp,
+                    targetUri = targetUri
+                )
+            )
+        }
+        return items
+    }
+
+    private fun fetchWorkflowRunsFromWebSession(config: AppConfig, slug: String): List<NotificationItem> {
+        val actionsUri = config.buildActionsPageUri(slug) ?: return emptyList()
+        val html = fetchWebHtmlWithSessionCookies(actionsUri) ?: return emptyList()
+        val items = mutableListOf<NotificationItem>()
+        val seenRunIds = mutableSetOf<String>()
+        val runMatches = WEB_WORKFLOW_RUN_REGEX.findAll(html)
+        for (match in runMatches) {
+            if (items.size >= 10) break
+            val runId = match.groupValues[1].trim()
+            if (!seenRunIds.add(runId)) continue
+            val title = cleanHtmlText(match.groupValues[2])
+            if (title.isEmpty()) continue
+
+            val startIdx = (match.range.first - 600).coerceAtLeast(0)
+            val endIdx = (match.range.last + 400).coerceAtMost(html.length)
+            val contextSlice = html.substring(startIdx, endIdx).lowercase()
+            val status = when {
+                contextSlice.contains("in progress") || contextSlice.contains("in_progress") -> NotificationStatus.IN_PROGRESS
+                contextSlice.contains("queued") || contextSlice.contains("waiting") -> NotificationStatus.QUEUED
+                contextSlice.contains("failed") || contextSlice.contains("failure") -> NotificationStatus.FAILURE
+                contextSlice.contains("cancelled") -> NotificationStatus.CANCELLED
+                else -> NotificationStatus.SUCCESS
+            }
+            val datetime = WEB_DATETIME_REGEX.find(html.substring(match.range.first, endIdx))
+                ?.groupValues?.getOrNull(1)?.trim().orEmpty()
+            val timestamp = if (datetime.isNotEmpty()) parseIsoTimestamp(datetime) else System.currentTimeMillis()
+            val targetUri = Uri.Builder()
+                .scheme("https")
+                .encodedAuthority(config.baseHost)
+                .appendPath(slug.substringBefore('/'))
+                .appendPath(slug.substringAfter('/'))
+                .appendPath("actions")
+                .appendPath("runs")
+                .appendPath(runId)
+                .build()
+
+            items.add(
+                NotificationItem(
+                    id = "wf_web_${slug}_$runId",
+                    category = NotificationCategory.WORKFLOW,
+                    status = status,
+                    title = title,
+                    subtitle = "$slug • Web session",
+                    repoSlug = slug,
+                    timestamp = timestamp,
+                    targetUri = targetUri
+                )
+            )
+        }
+        return items
+    }
+
+    private fun cleanHtmlText(rawHtml: String): String {
+        val stripped = rawHtml.replace(HTML_TAG_REGEX, " ")
+        return HtmlCompat.fromHtml(stripped, HtmlCompat.FROM_HTML_MODE_LEGACY)
+            .toString()
+            .replace(WHITESPACE_REGEX, " ")
+            .trim()
     }
 
     private fun convertApiSubjectToWebUri(
@@ -796,5 +971,21 @@ class NotificationRepository(
         private const val PREFS_SEEN = "gitnodes_notif_seen"
         private const val KEY_SEEN_INITIALIZED = "seen_initialized"
         private const val KEY_SEEN_IDS = "seen_ids"
+        private val WEB_NOTIF_ITEM_REGEX = Regex(
+            "<li[^>]*class=\"[^\"]*notifications-list-item[^\"]*\"[\\s\\S]*?</li>",
+            RegexOption.IGNORE_CASE
+        )
+        private val WEB_NOTIF_LINK_REGEX = Regex(
+            "<a[^>]*href=\"(/[^\"#?]+(?:/issues/|/pull/|/discussions/|/actions/|/releases/)[^\"#?]*)\"[^>]*>([\\s\\S]*?)</a>",
+            RegexOption.IGNORE_CASE
+        )
+        private val WEB_NOTIF_ID_REGEX = Regex("data-notification-id=\"([^\"]+)\"")
+        private val WEB_DATETIME_REGEX = Regex("datetime=\"([^\"]+)\"")
+        private val WEB_WORKFLOW_RUN_REGEX = Regex(
+            "href=\"/[^/]+/[^/]+/actions/runs/(\\d+)\"[^>]*>([\\s\\S]*?)</a>",
+            RegexOption.IGNORE_CASE
+        )
+        private val HTML_TAG_REGEX = Regex("<[^>]+>")
+        private val WHITESPACE_REGEX = Regex("\\s+")
     }
 }
